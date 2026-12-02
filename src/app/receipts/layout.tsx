@@ -45,7 +45,7 @@ export default async function ReceiptLayout({ children }: { children: React.Reac
           <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} />
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 lg:px-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 lg:px-8 print:m-0 print:max-w-none print:p-0">{children}</main>
     </div>
   );
 }

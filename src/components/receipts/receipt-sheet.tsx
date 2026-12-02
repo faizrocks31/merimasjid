@@ -38,7 +38,7 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
   const footerText = view.footer || taxNote;
 
   return (
-    <div className="relative w-full no-print" style={{ maxWidth: '100%' }}>
+    <div className="relative w-full" style={{ maxWidth: '100%' }}>
       <article
         className="print-sheet relative mx-auto rounded-[24px] border-2 border-[var(--brand-primary)] bg-[var(--receipt-cream)] p-[15mm_12mm] shadow-sm"
         aria-label={`Receipt ${view.receiptNo}`}
