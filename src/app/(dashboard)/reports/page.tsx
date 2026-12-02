@@ -3,11 +3,11 @@ import { Download } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
 import { getDictionary } from "@/i18n";
 import { formatPaise } from "@/lib/money";
-import { addDays, formatDate, parseISODate, toISODate } from "@/lib/dates";
+import { addDays, addMonths, formatDate, parseISODate, toISODate } from "@/lib/dates";
 import { Button, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, StatCard } from "@/components/ui";
 import { PeriodStatusBadge } from "@/components/status-badges";
 import {
-  categoryTotals, collectionSummary, collectorTotals, eventTotals, expenseSummary, modeTotals, pendingDueRows, ranges,
+  categoryTotals, collectionSummary, collectorTotals, eventTotals, expenseCategoryTotals, expenseSummary, modeTotals, pendingDueRows, ranges,
 } from "@/modules/reports/queries";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
 
@@ -32,15 +32,29 @@ export default async function ReportsPage({
   const preset = ranges();
   const customFrom = p.from ? parseISODate(p.from) : null;
   const customTo = p.to ? parseISODate(p.to) : null;
+  // Default to the current financial year (same as the dashboard balance) so
+  // expenses dated in earlier months are not hidden behind a this-month range.
+  const yearRange = { from: preset.year.start, toExclusive: preset.year.end };
   const range = {
-    from: customFrom ?? preset.month.from,
-    toExclusive: customTo ? addDays(customTo, 1) : preset.month.toExclusive,
+    from: customFrom ?? yearRange.from,
+    toExclusive: customTo ? addDays(customTo, 1) : yearRange.toExclusive,
   };
   const toInclusive = addDays(range.toExclusive, -1);
 
-  const [summary, expenses, categories, modes, collectors, dues, events] = await Promise.all([
+  const quickRanges = [
+    { label: t("thisMonth"), from: preset.month.from, toExclusive: preset.month.toExclusive },
+    { label: t("lastMonth"), from: addMonths(preset.month.from, -1), toExclusive: preset.month.from },
+    { label: t("thisYear"), from: yearRange.from, toExclusive: yearRange.toExclusive },
+  ].map((r) => ({
+    label: r.label,
+    from: toISODate(r.from),
+    to: toISODate(addDays(r.toExclusive, -1)),
+  }));
+
+  const [summary, expenses, expenseCategories, categories, modes, collectors, dues, events] = await Promise.all([
     collectionSummary(masjidId, range),
     expenseSummary(masjidId, range),
+    expenseCategoryTotals(masjidId, range),
     categoryTotals(masjidId, range),
     modeTotals(masjidId, range),
     collectorTotals(masjidId, range),
@@ -73,11 +87,12 @@ export default async function ReportsPage({
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <StatCard label={t("grossCollection")} value={formatPaise(summary.grossPaise)} sub={`${summary.count} ${t("transactions").toLowerCase()}`} tone="brand" />
         <StatCard label={t("reversals")} value={formatPaise(summary.reversedPaise)} sub={`${summary.reversedCount}`} tone="danger" />
         <StatCard label={t("netCollection")} value={formatPaise(summary.netPaise)} tone="success" />
-        <StatCard label={t("netCash")} value={formatPaise(netMovement)} sub={`${t("expenses")}: ${formatPaise(expenses.totalPaise)}`} tone={netMovement >= 0 ? "brand" : "danger"} />
+        <StatCard label={`${t("expenses")} (${t("approved")})`} value={formatPaise(expenses.totalPaise)} sub={`${expenses.count} ${t("expenses").toLowerCase()}`} tone="danger" />
+        <StatCard label={t("netCash")} value={formatPaise(netMovement)} sub={`${t("netCollection")} − ${t("expenses")}`} tone={netMovement >= 0 ? "brand" : "danger"} />
       </div>
 
       <Card className="mb-4">
@@ -92,6 +107,24 @@ export default async function ReportsPage({
             <input type="date" name="to" defaultValue={toISODate(toInclusive)} className="ms-2 h-9 rounded-lg border border-[var(--border-subtle)] bg-white px-2 text-xs" />
           </label>
           <Button type="submit" variant="secondary" size="sm">{t("search")}</Button>
+          <div className="flex flex-wrap gap-1.5">
+            {quickRanges.map((qr) => {
+              const active = qr.from === toISODate(range.from) && qr.to === toISODate(toInclusive);
+              return (
+                <Link
+                  key={qr.label}
+                  href={`/reports?report=${report}&from=${qr.from}&to=${qr.to}`}
+                  className={`rounded-lg border px-3 py-1.5 text-xs ${
+                    active
+                      ? "border-[var(--brand)] bg-[var(--brand-soft)] font-medium text-[var(--brand-deep)]"
+                      : "border-[var(--border-subtle)] bg-white text-[var(--ink-muted)] hover:bg-[var(--surface)]"
+                  }`}
+                >
+                  {qr.label}
+                </Link>
+              );
+            })}
+          </div>
         </form>
       </Card>
 
@@ -223,6 +256,21 @@ export default async function ReportsPage({
             <p className="text-[11px] text-[var(--ink-muted)]">
               {t("netCash")} = {t("netCollection")} − {t("expenses")}. This is not a bank balance.
             </p>
+            {expenseCategories.length > 0 ? (
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">
+                  {t("expenses")} · {t("category")}
+                </p>
+                <ul className="space-y-1.5">
+                  {expenseCategories.map((c) => (
+                    <li key={c.name} className="flex items-center justify-between text-sm">
+                      <span>{c.name} <span className="num text-[11px] text-[var(--ink-muted)]">({c.count})</span></span>
+                      <span className="num font-medium text-[var(--danger)]">{formatPaise(c.totalPaise)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </CardBody>
         ) : report === "dues" ? (
           dues.length === 0 ? <EmptyState title={t("noData")} /> : (

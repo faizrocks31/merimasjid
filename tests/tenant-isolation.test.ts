@@ -1283,7 +1283,7 @@ describe("Edge cases: Expense cross-tenant protection", () => {
     form.set("decision", "APPROVED");
 
     // The action returns void but we can check the expense status
-    await approveExpenseAction(form);
+    await approveExpenseAction(undefined, form);
 
     const unchanged = await prisma.expense.findUnique({ where: { id: expense.id } });
     expect(unchanged?.approvalStatus).toBe("PENDING");

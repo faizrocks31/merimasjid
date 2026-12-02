@@ -4,8 +4,8 @@ import { prisma } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { can } from "@/lib/permissions";
-import { approveExpenseAction } from "@/modules/expenses/actions";
-import { Card, EmptyState, PageHeader, Button, Badge } from "@/components/ui";
+import { Card, EmptyState, PageHeader, Badge } from "@/components/ui";
+import { ExpenseDecision } from "./expense-decision";
 import { ExpenseStatusBadge } from "@/components/status-badges";
 import { ExpenseForm } from "./expense-form";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
@@ -102,20 +102,8 @@ export default async function ExpensesPage() {
                         <td className="px-4 py-2.5 text-end">
                           <div className="flex items-center justify-end gap-1.5">
                             <ExpenseStatusBadge status={e.approvalStatus} />
-                            {/* Approve/Reject buttons use server actions directly */}
                             {e.approvalStatus === "PENDING" && can(user.role, "expense:approve") ? (
-                              <div className="flex gap-1">
-                                <form action={approveExpenseAction}>
-                                  <input type="hidden" name="expenseId" value={e.id} />
-                                  <input type="hidden" name="decision" value="APPROVED" />
-                                  <Button type="submit" size="sm" variant="secondary">{t("approved")}</Button>
-                                </form>
-                                <form action={approveExpenseAction}>
-                                  <input type="hidden" name="expenseId" value={e.id} />
-                                  <input type="hidden" name="decision" value="REJECTED" />
-                                  <Button type="submit" size="sm" variant="ghost">{t("rejected")}</Button>
-                                </form>
-                              </div>
+                              <ExpenseDecision expenseId={e.id} approveLabel={t("approved")} rejectLabel={t("rejected")} />
                             ) : null}
                           </div>
                         </td>

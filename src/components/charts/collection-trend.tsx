@@ -3,11 +3,12 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatPaise } from "@/lib/money";
 
-export function CollectionTrend({ data }: { data: { label: string; grossPaise: number; netPaise: number }[] }) {
+export function CollectionTrend({ data }: { data: { label: string; grossPaise: number; netPaise: number; expensesPaise?: number }[] }) {
   const chartData = data.map((d) => ({
     label: d.label,
     gross: d.grossPaise / 100,
     net: d.netPaise / 100,
+    expenses: (d.expensesPaise ?? 0) / 100,
   }));
 
   return (
@@ -32,12 +33,13 @@ export function CollectionTrend({ data }: { data: { label: string; grossPaise: n
           <Tooltip
             formatter={(value, name) => [
               formatPaise(Math.round(Number(value ?? 0) * 100)),
-              name === "gross" ? "Gross" : "Net",
+              name === "gross" ? "Gross" : name === "expenses" ? "Expenses" : "Net",
             ]}
             contentStyle={{ borderRadius: 8, border: "1px solid #e3e1d8", fontSize: 12 }}
           />
           <Area type="monotone" dataKey="gross" stroke="#0f5132" strokeWidth={2} fill="url(#grossFill)" />
           <Area type="monotone" dataKey="net" stroke="#a1791f" strokeWidth={1.5} strokeDasharray="4 3" fill="none" />
+          <Area type="monotone" dataKey="expenses" stroke="#b42318" strokeWidth={1.5} fill="none" />
         </AreaChart>
       </ResponsiveContainer>
     </div>

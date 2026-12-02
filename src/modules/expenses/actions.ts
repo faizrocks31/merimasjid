@@ -90,6 +90,8 @@ export async function createExpenseAction(_prev: ExpenseState, formData: FormDat
 
     revalidatePath("/expenses");
     revalidatePath("/dashboard");
+    revalidatePath("/transactions");
+    revalidatePath("/reports");
     return { ok: true };
   } catch (err) {
     console.error("createExpenseAction failed", err);
@@ -98,9 +100,17 @@ export async function createExpenseAction(_prev: ExpenseState, formData: FormDat
 }
 
 
-export async function approveExpenseAction(formData: FormData): Promise<ExpenseState> {
-  const user = await requireStaff();
-  assertCan(user.role, "expense:approve");
+export async function approveExpenseAction(_prev: ExpenseState, formData: FormData): Promise<ExpenseState> {
+  let user;
+  try {
+    user = await requireStaff();
+    assertCan(user.role, "expense:approve");
+  } catch (err) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+      return { error: err.message };
+    }
+    throw err;
+  }
 
   const expenseId = String(formData.get("expenseId") ?? "");
   const decision = String(formData.get("decision") ?? "APPROVED");
@@ -111,12 +121,23 @@ export async function approveExpenseAction(formData: FormData): Promise<ExpenseS
   });
   if (!expense) return { error: "Expense not found." };
 
-  // Separation of duties: ADMIN (or any role with expense:approve) cannot approve their own expense
-  if (expense.enteredBy === user.id) {
-    return { error: "You cannot approve an expense you entered yourself. Separation of duties required." };
-  }
   if (expense.approvalStatus !== "PENDING") {
     return { error: "This expense has already been reviewed." };
+  }
+
+  // Separation of duties: an approver cannot review their own expense while
+  // another active approver (ADMIN) exists in this Masjid. When this user is
+  // the only approver, self-review is allowed (and audited) so expenses are
+  // not stuck forever.
+  let selfReviewed = false;
+  if (expense.enteredBy === user.id) {
+    const otherApprovers = await prisma.masjidUser.count({
+      where: { masjidId: user.masjidId!, role: "ADMIN", status: "ACTIVE", userId: { not: user.id } },
+    });
+    if (otherApprovers > 0) {
+      return { error: "You cannot approve or reject an expense you entered yourself. Ask another admin to review it." };
+    }
+    selfReviewed = true;
   }
 
   try {
@@ -134,12 +155,14 @@ export async function approveExpenseAction(formData: FormData): Promise<ExpenseS
         entityType: "Expense",
         entityId: expense.id,
         before: { approvalStatus: expense.approvalStatus },
-        after: { approvalStatus: decision },
+        after: { approvalStatus: decision, selfReviewed },
       });
     });
 
     revalidatePath("/expenses");
     revalidatePath("/dashboard");
+    revalidatePath("/transactions");
+    revalidatePath("/reports");
     return { ok: true };
   } catch (err) {
     console.error("approveExpenseAction failed", err);

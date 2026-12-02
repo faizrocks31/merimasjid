@@ -25,7 +25,30 @@ export async function GET(request: Request) {
   const from = fromRaw ? new Date(`${fromRaw}T00:00:00+05:30`) : undefined;
   const to = toRaw ? new Date(`${toRaw}T23:59:59+05:30`) : undefined;
 
-  const payments = await prisma.payment.findMany({
+  // Same rules as the Transactions page: "" = income + approved expenses.
+  const typeRaw = url.searchParams.get("type") ?? "";
+  const type = typeRaw === "income" || typeRaw === "expense" ? typeRaw : "";
+  const includePayments = type !== "expense";
+  const includeExpenses = type !== "income" && !status;
+
+  const expenses = includeExpenses
+    ? await prisma.expense.findMany({
+        where: {
+          masjidId: user.masjidId!,
+          approvalStatus: "APPROVED",
+          ...(mode ? { mode } : {}),
+          ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+          ...(q
+            ? { OR: [{ expenseNo: { contains: q } }, { payee: { contains: q } }, { referenceNo: { contains: q } }] }
+            : {}),
+        },
+        orderBy: { date: "desc" },
+        include: { category: { select: { name: true } }, enteredByUser: { select: { name: true } } },
+        take: 20000,
+      })
+    : [];
+
+  const payments = !includePayments ? [] : await prisma.payment.findMany({
     where: {
       masjidId: user.masjidId!,
       ...(mode ? { mode } : {}),
@@ -45,11 +68,12 @@ export async function GET(request: Request) {
   });
 
   const header = [
-    "Receipt No", "Date", "Member No", "Donor", "Category", "Amount INR",
-    "Mode", "Reference", "Verification", "Collector", "Status", "Notes",
+    "Type", "Receipt / Expense No", "Date", "Member No", "Donor / Payee", "Category", "Amount INR",
+    "Mode", "Reference", "Verification", "Entered By", "Status", "Notes",
   ];
 
-  const rows = payments.map((p) => [
+  const paymentRows = payments.map((p) => ({ date: p.paymentDate, cells: [
+    "Income",
     p.receiptNo,
     formatDate(p.paymentDate),
     p.donorMember?.memberNo ?? "",
@@ -62,7 +86,28 @@ export async function GET(request: Request) {
     p.enteredByUser.name,
     p.status === "SUCCESS" ? "Successful" : "Reversed",
     p.notes ?? "",
-  ]);
+  ] }));
+
+  // Expenses are money going out, so their amount is negative; summing the column gives net cash.
+  const expenseRows = expenses.map((e) => ({ date: e.date, cells: [
+    "Expense",
+    e.expenseNo,
+    formatDate(e.date),
+    "",
+    e.payee,
+    e.category.name,
+    (-e.amountPaise / 100).toFixed(2),
+    PAYMENT_MODE_LABELS[e.mode] ?? e.mode,
+    e.referenceNo ?? "",
+    "",
+    e.enteredByUser.name,
+    "Approved",
+    e.description ?? "",
+  ] }));
+
+  const rows = [...paymentRows, ...expenseRows]
+    .sort((a, b) => b.date.getTime() - a.date.getTime())
+    .map((r) => r.cells);
 
   const body = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
   // UTF-8 BOM so Excel renders the rupee/Devanagari text correctly.
@@ -75,7 +120,7 @@ export async function GET(request: Request) {
     actorUserId: user.id,
     action: "export.transactions",
     entityType: "Payment",
-    metadata: { rows: payments.length, from: fromRaw, to: toRaw, mode, status, q },
+    metadata: { rows: rows.length, payments: payments.length, expenses: expenses.length, from: fromRaw, to: toRaw, mode, status, type, q },
   });
 
   return new Response(withBom, {

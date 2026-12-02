@@ -10,7 +10,7 @@ import {
 } from "@/modules/reports/queries";
 import { prisma } from "@/lib/db";
 import { Card, CardBody, CardHeader, CardTitle, PageHeader, StatCard, EmptyState, Button } from "@/components/ui";
-import { PaymentStatusBadge } from "@/components/status-badges";
+import { ExpenseStatusBadge, PaymentStatusBadge } from "@/components/status-badges";
 import { CollectionTrend } from "@/components/charts/collection-trend";
 
 export const dynamic = "force-dynamic";
@@ -21,12 +21,14 @@ export default async function DashboardPage() {
   const masjidId = user.masjidId!;
   const r = ranges();
 
-  const [today, month, year, dues, monthExpenses, trend, recent, memberCount] = await Promise.all([
+  const yearRange = { from: r.year.start, toExclusive: r.year.end };
+  const [today, month, year, dues, monthExpenses, yearExpenses, trend, recentPayments, recentExpenses, memberCount] = await Promise.all([
     collectionSummary(masjidId, r.today),
     collectionSummary(masjidId, r.month),
-    collectionSummary(masjidId, { from: r.year.start, toExclusive: r.year.end }),
+    collectionSummary(masjidId, yearRange),
     outstandingDues(masjidId),
     expenseSummary(masjidId, r.month),
+    expenseSummary(masjidId, yearRange),
     monthlyTrend(masjidId, 6),
     prisma.payment.findMany({
       where: { masjidId },
@@ -34,10 +36,27 @@ export default async function DashboardPage() {
       take: 8,
       include: { donorMember: { select: { id: true, fullName: true } } },
     }),
+    prisma.expense.findMany({
+      where: { masjidId, approvalStatus: "APPROVED" },
+      orderBy: { date: "desc" },
+      take: 8,
+      include: { category: { select: { name: true } } },
+    }),
     prisma.member.count({ where: { masjidId, status: "ACTIVE" } }),
   ]);
 
-  const netMovement = month.netPaise - monthExpenses.totalPaise;
+  // Balance for the financial year: net collection minus approved expenses.
+  const netMovement = year.netPaise - yearExpenses.totalPaise;
+
+  type RecentRow =
+    | { kind: "payment"; date: Date; p: (typeof recentPayments)[number] }
+    | { kind: "expense"; date: Date; e: (typeof recentExpenses)[number] };
+  const recent: RecentRow[] = [
+    ...recentPayments.map((p) => ({ kind: "payment" as const, date: p.paymentDate, p })),
+    ...recentExpenses.map((e) => ({ kind: "expense" as const, date: e.date, e })),
+  ]
+    .sort((a, b) => b.date.getTime() - a.date.getTime())
+    .slice(0, 8);
 
   return (
     <>
@@ -60,8 +79,8 @@ export default async function DashboardPage() {
         <StatCard label={t("thisMonth")} value={formatPaise(month.netPaise)} sub={`${t("grossCollection")}: ${formatPaise(month.grossPaise)}`} tone="success" />
         <StatCard label={t("thisYear")} value={formatPaise(year.netPaise)} sub={`${t("reversals")}: ${formatPaise(year.reversedPaise)}`} />
         <StatCard label={t("outstandingDues")} value={formatPaise(dues.totalPaise)} sub={`${dues.periods} ${t("dues").toLowerCase()}`} tone="warning" />
-        <StatCard label={t("expensesThisMonth")} value={formatPaise(monthExpenses.totalPaise)} sub={`${monthExpenses.count} ${t("expenses").toLowerCase()}`} tone="danger" />
-        <StatCard label={t("balance")} value={formatPaise(netMovement)} sub={`${t("netCash")}`} tone={netMovement >= 0 ? "brand" : "danger"} />
+        <StatCard label={t("expensesThisYear")} value={formatPaise(yearExpenses.totalPaise)} sub={`${yearExpenses.count} ${t("expenses").toLowerCase()} · ${t("thisMonth")}: ${formatPaise(monthExpenses.totalPaise)}`} tone="danger" />
+        <StatCard label={t("balance")} value={formatPaise(netMovement)} sub={`${t("thisYear")} · ${t("netCash")}`} tone={netMovement >= 0 ? "brand" : "danger"} />
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
@@ -100,7 +119,7 @@ export default async function DashboardPage() {
               <Wallet className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
               <div className="min-w-0">
                 <p className="num text-sm font-semibold text-[var(--ink)]">{formatPaise(monthExpenses.totalPaise)}</p>
-                <p className="text-[11px] text-[var(--ink-muted)]">{t("expensesThisMonth")}</p>
+                <p className="text-[11px] text-[var(--ink-muted)]">{t("expensesThisMonth")} · {monthExpenses.count} {t("expenses").toLowerCase()}</p>
               </div>
             </div>
           </CardBody>
@@ -139,7 +158,22 @@ export default async function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {recent.map((p) => (
+                {recent.map((row) => row.kind === "expense" ? (
+                  <tr key={`e-${row.e.id}`} className="border-b border-[var(--border-subtle)] last:border-0 hover:bg-[var(--surface)]">
+                    <td className="px-5 py-2.5">
+                      <Link href="/expenses" className="num font-medium text-[var(--danger)] hover:underline">
+                        {row.e.expenseNo}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="text-[var(--ink)]">{row.e.payee}</span>
+                      <span className="ms-1 text-[11px] text-[var(--ink-muted)]">{row.e.category.name}</span>
+                    </td>
+                    <td className="num px-3 py-2.5 text-[var(--ink-muted)]">{formatDate(row.e.date)}</td>
+                    <td className="num px-3 py-2.5 text-end font-medium text-[var(--danger)]">−{formatPaise(row.e.amountPaise)}</td>
+                    <td className="px-5 py-2.5 text-end"><ExpenseStatusBadge status={row.e.approvalStatus} /></td>
+                  </tr>
+                ) : (() => { const p = row.p; return (
                   <tr key={p.id} className="border-b border-[var(--border-subtle)] last:border-0 hover:bg-[var(--surface)]">
                     <td className="px-5 py-2.5">
                       <Link href={`/receipts/${p.id}`} className="num font-medium text-[var(--brand)] hover:underline">
@@ -156,7 +190,7 @@ export default async function DashboardPage() {
                     <td className="num px-3 py-2.5 text-end font-medium">{formatPaise(p.amountPaise)}</td>
                     <td className="px-5 py-2.5 text-end"><PaymentStatusBadge status={p.status} /></td>
                   </tr>
-                ))}
+                ); })())}
               </tbody>
             </table>
           </div>

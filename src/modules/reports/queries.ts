@@ -90,7 +90,7 @@ export function ranges() {
 
 export async function monthlyTrend(masjidId: string, months = 6) {
   const now = new Date();
-  const buckets: { label: string; grossPaise: number; netPaise: number; expensesPaise: number }[] = [];
+  const buckets: { label: string; range: { from: Date; toExclusive: Date } }[] = [];
 
   for (let i = months - 1; i >= 0; i--) {
     const anchor = addMonths(now, -i);
@@ -102,17 +102,19 @@ export async function monthlyTrend(masjidId: string, months = 6) {
     const year = Number(parts.find((p) => p.type === "year")?.value);
     const month = Number(parts.find((p) => p.type === "month")?.value);
     const { start, end } = monthPeriod(year, month);
-    const range = { from: start, toExclusive: addDays(end, 1) };
-
-    const [c, e] = await Promise.all([collectionSummary(masjidId, range), expenseSummary(masjidId, range)]);
     buckets.push({
       label: new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "short" }).format(start),
-      grossPaise: c.grossPaise,
-      netPaise: c.netPaise,
-      expensesPaise: e.totalPaise,
+      range: { from: start, toExclusive: addDays(end, 1) },
     });
   }
-  return buckets;
+
+  // All months in parallel: one DB round trip of latency instead of `months`.
+  return Promise.all(
+    buckets.map(async ({ label, range }) => {
+      const [c, e] = await Promise.all([collectionSummary(masjidId, range), expenseSummary(masjidId, range)]);
+      return { label, grossPaise: c.grossPaise, netPaise: c.netPaise, expensesPaise: e.totalPaise };
+    }),
+  );
 }
 
 export async function categoryTotals(masjidId: string, range: DateRange) {
@@ -252,4 +254,22 @@ export async function pendingDueRows(masjidId: string, limit = 200) {
       };
     })
     .filter((r) => r.outstandingPaise > 0);
+}
+/** Approved expenses in the range, grouped by expense category (largest first). */
+export async function expenseCategoryTotals(masjidId: string, range: DateRange) {
+  const groups = await prisma.expense.groupBy({
+    by: ["categoryId"],
+    where: { masjidId, approvalStatus: "APPROVED", date: { gte: range.from, lt: range.toExclusive } },
+    _sum: { amountPaise: true },
+    _count: true,
+  });
+  if (groups.length === 0) return [];
+  const categories = await prisma.expenseCategory.findMany({
+    where: { id: { in: groups.map((g) => g.categoryId) } },
+    select: { id: true, name: true },
+  });
+  const names = new Map(categories.map((c) => [c.id, c.name]));
+  return groups
+    .map((g) => ({ name: names.get(g.categoryId) ?? "—", count: g._count, totalPaise: g._sum.amountPaise ?? 0 }))
+    .sort((a, b) => b.totalPaise - a.totalPaise);
 }
