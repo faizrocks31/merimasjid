@@ -7,7 +7,8 @@ import { assertCan } from "@/lib/permissions";
 import { collectionEventSchema, collectionEventAssignmentSchema } from "@/lib/validation";
 import { writeAudit } from "@/modules/audit/write";
 import { recomputeEventStatus } from "@/lib/dues";
-import { generateDuesForCategory, generateAllAutomaticDues, assignMembersToCategory, previewDuesGeneration } from "@/lib/dues-generation";
+import { generateDuesForCategory, generateAllAutomaticDues, assignMembersToCategory, previewDuesGeneration, getDueSlotStatus, generateDuesForSlots, type SlotStatus } from "@/lib/dues-generation";
+import { parseSlotKey, parseIstDate, type Slot } from "@/lib/dues-slots";
 
 export type CollectionState = {
   error?: string;
@@ -563,9 +564,9 @@ export async function generateDuesForCategoryAction(
     revalidatePath("/collections");
 
     if (result.errors.length > 0) {
-      return { error: result.errors.join("; "), ok: result.created > 0 };
+      return { error: result.errors.join("; "), ok: result.created > 0, ...result };
     }
-    return { ok: true, message: `Created ${result.created} dues periods, skipped ${result.skipped} existing.` };
+    return { ok: true, message: `Created ${result.created} dues periods, skipped ${result.skipped} existing.`, ...result };
   } catch (err) {
     console.error("generateDuesForCategoryAction failed", err);
     const errorMessage = err instanceof Error ? err.message : String(err);
@@ -678,5 +679,59 @@ export async function assignMembersToCategoryAction(
   } catch (err) {
     console.error("assignMembersToCategoryAction failed", err);
     return { error: err instanceof Error ? err.message : "Could not assign members." };
+  }
+}
+/** Wizard: how many of the chosen members already have each month/year. */
+export async function dueSlotStatusAction(
+  categoryId: string,
+  years: number[],
+  memberIds?: string[],
+): Promise<{ error?: string; status?: SlotStatus }> {
+  const user = await requireStaff();
+  assertCan(user.role, "collection:write");
+  if (!categoryId || years.length === 0) return { error: "Missing required parameters." };
+  try {
+    return { status: await getDueSlotStatus(user.masjidId!, categoryId, years, memberIds) };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not load existing dues." };
+  }
+}
+
+/** Wizard: create dues for the chosen months/years ("2026-3" = April 2026). */
+export async function generateDuesForSlotsAction(input: {
+  categoryId: string;
+  slotKeys: string[];
+  memberIds?: string[];
+  /** Yearly collections: last date to pay, "YYYY-MM-DD". */
+  annualDueDate?: string | null;
+}): Promise<CollectionState> {
+  const user = await requireStaff();
+  assertCan(user.role, "collection:write");
+
+  const slots = input.slotKeys.map(parseSlotKey).filter((s): s is Slot => s !== null);
+  if (!input.categoryId || slots.length === 0) return { error: "Choose at least one month or year." };
+
+  let annualDueDate: Date | null = null;
+  if (input.annualDueDate) {
+    annualDueDate = parseIstDate(input.annualDueDate);
+    if (!annualDueDate) return { error: "Invalid last date." };
+  }
+
+  try {
+    const result = await generateDuesForSlots(user.masjidId!, input.categoryId, {
+      slots,
+      memberIds: input.memberIds,
+      annualDueDate,
+      actorUserId: user.id,
+    });
+    revalidatePath("/collections");
+    revalidatePath("/collections/due-status");
+    if (result.errors.length > 0 && result.created === 0) {
+      return { error: result.errors.join("; "), ...result };
+    }
+    return { ok: true, ...result };
+  } catch (err) {
+    console.error("generateDuesForSlotsAction failed", err);
+    return { error: err instanceof Error ? err.message : "Could not generate dues." };
   }
 }

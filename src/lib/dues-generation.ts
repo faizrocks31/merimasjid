@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { addMonths, istParts, monthPeriod, addWeeks, addDays, startOfDay, endOfDay, parseISODate } from "@/lib/dates";
 import { COLLECTION_FREQUENCY, DUE_GENERATION, MEMBER_ASSIGNMENT, SETTLEMENT_POLICY, FREQUENCIES } from "@/lib/constants";
 import { writeAudit } from "@/modules/audit/write";
+import { slotsPerYear, slotPeriod, slotOfPeriod, slotsInRange, slotKey, type Slot } from "@/lib/dues-slots";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -361,33 +362,26 @@ export async function generateDuesForCategory(
     return { created: 0, skipped: 0, errors: ["Category has no default amount configured"] };
   }
 
-  // Get target members based on memberAssignment mode
-  // CRITICAL: Only ACTIVE members are eligible for dues generation
-  let members: MemberLike[];
-  if (definition.memberAssignment === MEMBER_ASSIGNMENT.SELECTED && options.memberIds && options.memberIds.length > 0) {
-    // SELECTED mode: only specified members (must be ACTIVE)
-    members = await prisma.member.findMany({
-      where: { id: { in: options.memberIds }, masjidId, status: "ACTIVE" },
-      select: { id: true, masjidId: true, fullName: true, memberNo: true },
-    });
-    if (members.length !== options.memberIds.length) {
-      return { created: 0, skipped: 0, errors: ["Some members not found or inactive in this masjid"] };
+  // Calendar frequencies (monthly … yearly) go through the slot engine,
+  // which checks existing dues per member and month/year, so a period is
+  // never created twice even when old rows have slightly different dates.
+  if (slotsPerYear(definition.frequency) > 0) {
+    const from = new Date(`${options.startDate.toISOString().split("T")[0]}T00:00:00+05:30`);
+    const to = new Date(`${options.endDate.toISOString().split("T")[0]}T00:00:00+05:30`);
+    const slots = slotsInRange(definition.frequency, from, to);
+    if (slots.length === 0) {
+      return { created: 0, skipped: 0, errors: ["No periods in the specified date range"] };
     }
-  } else if (definition.memberAssignment === MEMBER_ASSIGNMENT.SELECTED) {
-    // SELECTED but no memberIds provided - get from assignments
-    // For dues periods, we need to know which members are assigned to events
-    const assignments = await prisma.collectionEventAssignment.findMany({
-      where: { event: { collectionDefinitionId: definition.id, masjidId } },
-      include: { member: { select: { id: true, masjidId: true, fullName: true, memberNo: true, status: true } } },
-      distinct: ["memberId"],
+    return generateDuesForSlots(masjidId, categoryId, {
+      slots,
+      memberIds: options.memberIds,
+      actorUserId: options.actorUserId,
     });
-    members = assignments.map(a => a.member).filter(m => m.status === "ACTIVE");
-  } else {
-    // ALL_ELIGIBLE: all ACTIVE members in the masjid
-    members = await prisma.member.findMany({
-      where: { masjidId, status: "ACTIVE" },
-      select: { id: true, masjidId: true, fullName: true, memberNo: true },
-    });
+  }
+
+  const members = await resolveTargetMembers(definition, masjidId, options.memberIds);
+  if (members === null) {
+    return { created: 0, skipped: 0, errors: ["Some members not found or inactive in this masjid"] };
   }
 
   if (members.length === 0) {
@@ -478,6 +472,197 @@ export async function generateDuesForCategory(
   });
 
   return { created: totalCreated, skipped: totalSkipped, errors };
+}
+
+/**
+ * Members a generation applies to. Members picked explicitly always win;
+ * otherwise the collection's own setting decides (all ACTIVE members, or the
+ * members assigned to it). Returns null when a picked member is not ACTIVE
+ * in this masjid.
+ */
+async function resolveTargetMembers(
+  definition: { id: string; memberAssignment: string },
+  masjidId: string,
+  memberIds?: string[],
+): Promise<MemberLike[] | null> {
+  if (memberIds && memberIds.length > 0) {
+    const members = await prisma.member.findMany({
+      where: { id: { in: memberIds }, masjidId, status: "ACTIVE" },
+      select: { id: true, masjidId: true, fullName: true, memberNo: true },
+    });
+    return members.length === new Set(memberIds).size ? members : null;
+  }
+  if (definition.memberAssignment === MEMBER_ASSIGNMENT.SELECTED) {
+    const assignments = await prisma.collectionEventAssignment.findMany({
+      where: { event: { collectionDefinitionId: definition.id, masjidId } },
+      include: { member: { select: { id: true, masjidId: true, fullName: true, memberNo: true, status: true } } },
+      distinct: ["memberId"],
+    });
+    return assignments.map((a) => a.member).filter((m) => m.status === "ACTIVE");
+  }
+  return prisma.member.findMany({
+    where: { masjidId, status: "ACTIVE" },
+    select: { id: true, masjidId: true, fullName: true, memberNo: true },
+  });
+}
+
+/** Existing dues of a collection, as member → set of slot keys. */
+async function existingSlotsByMember(
+  masjidId: string,
+  definition: { id: string; frequency: string },
+  memberIds: string[],
+  years: number[],
+): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (memberIds.length === 0 || years.length === 0) return out;
+  const minYear = Math.min(...years);
+  const maxYear = Math.max(...years);
+  // One day of slack on both sides catches rows saved a few hours off.
+  const rows = await prisma.duesPeriod.findMany({
+    where: {
+      masjidId,
+      collectionDefinitionId: definition.id,
+      memberId: { in: memberIds },
+      periodStart: {
+        gte: new Date(slotPeriod("ANNUAL", { year: minYear, index: 0 }).periodStart.getTime() - 86400000),
+        lt: new Date(slotPeriod("ANNUAL", { year: maxYear, index: 0 }).periodEnd.getTime() + 86400000),
+      },
+    },
+    select: { memberId: true, periodStart: true, periodEnd: true },
+  });
+  for (const r of rows) {
+    const slot = slotOfPeriod(definition.frequency, r.periodStart, r.periodEnd);
+    if (!slot) continue;
+    const set = out.get(r.memberId) ?? new Set<string>();
+    set.add(slotKey(slot));
+    out.set(r.memberId, set);
+  }
+  return out;
+}
+
+export type SlotStatus = {
+  totalMembers: number;
+  /** slot key → how many of the target members already have that due */
+  existing: Record<string, number>;
+};
+
+/** For the wizard: how many target members already have each month/year. */
+export async function getDueSlotStatus(
+  masjidId: string,
+  categoryId: string,
+  years: number[],
+  memberIds?: string[],
+): Promise<SlotStatus> {
+  const definition = await prisma.collectionDefinition.findFirst({ where: { id: categoryId, masjidId } });
+  if (!definition) throw new Error("Collection definition not found");
+  const members = (await resolveTargetMembers(definition, masjidId, memberIds)) ?? [];
+  const byMember = await existingSlotsByMember(masjidId, definition, members.map((m) => m.id), years);
+  const existing: Record<string, number> = {};
+  for (const set of byMember.values()) {
+    for (const key of set) existing[key] = (existing[key] ?? 0) + 1;
+  }
+  return { totalMembers: members.length, existing };
+}
+
+/**
+ * Creates the dues for the chosen months/years and members, skipping every
+ * member who already has that month/year.
+ */
+export async function generateDuesForSlots(
+  masjidId: string,
+  categoryId: string,
+  options: {
+    slots: Slot[];
+    memberIds?: string[];
+    /** Yearly collections only: last date to pay. Default 31 December. */
+    annualDueDate?: Date | null;
+    actorUserId?: string | null;
+  },
+): Promise<GenerationResult> {
+  const definition = await prisma.collectionDefinition.findFirst({ where: { id: categoryId, masjidId } });
+  if (!definition) return { created: 0, skipped: 0, errors: ["Collection definition not found"] };
+  if (slotsPerYear(definition.frequency) === 0) {
+    return { created: 0, skipped: 0, errors: ["This collection is not generated by month or year"] };
+  }
+  if (!definition.defaultAmountPaise || definition.defaultAmountPaise <= 0) {
+    return { created: 0, skipped: 0, errors: ["Category has no default amount configured"] };
+  }
+  const slots = [...new Map(options.slots.map((s) => [slotKey(s), s])).values()];
+  if (slots.length === 0) return { created: 0, skipped: 0, errors: ["No month or year selected"] };
+
+  const members = await resolveTargetMembers(definition, masjidId, options.memberIds);
+  if (members === null) {
+    return { created: 0, skipped: 0, errors: ["Some members not found or inactive in this masjid"] };
+  }
+  if (members.length === 0) {
+    return { created: 0, skipped: 0, errors: ["No eligible ACTIVE members found"] };
+  }
+
+  const existing = await existingSlotsByMember(
+    masjidId,
+    definition,
+    members.map((m) => m.id),
+    slots.map((s) => s.year),
+  );
+
+  const settings = definition as { defaultDueDay?: number | null; defaultGraceDays?: number | null };
+  const rows = [];
+  let skipped = 0;
+  for (const slot of slots) {
+    const period = slotPeriod(definition.frequency, slot, {
+      dueDay: settings.defaultDueDay ?? 10,
+      graceDays: settings.defaultGraceDays ?? 0,
+      annualDueDate: options.annualDueDate,
+    });
+    for (const m of members) {
+      if (existing.get(m.id)?.has(slotKey(slot))) {
+        skipped++;
+        continue;
+      }
+      rows.push({
+        masjidId,
+        collectionDefinitionId: definition.id,
+        memberId: m.id,
+        ...period,
+        expectedAmountPaise: definition.defaultAmountPaise,
+        status: "PENDING",
+      });
+    }
+  }
+
+  let created = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < rows.length; i += 500) {
+    const batch = rows.slice(i, i + 500);
+    try {
+      const res = await prisma.duesPeriod.createMany({ data: batch, skipDuplicates: true });
+      created += res.count;
+      skipped += batch.length - res.count;
+    } catch (err) {
+      console.error("[dues] slot generation batch failed", err);
+      errors.push(err instanceof Error ? err.message : "Unknown error");
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await writeAudit(tx, {
+      masjidId,
+      actorUserId: options.actorUserId ?? null,
+      action: "dues.generate.category",
+      entityType: "DuesPeriod",
+      entityId: definition.id,
+      after: {
+        categoryId: definition.id,
+        categoryName: definition.name,
+        created,
+        skipped,
+        slots: slots.map(slotKey),
+        memberCount: members.length,
+      },
+    });
+  });
+
+  return { created, skipped, errors };
 }
 
 /**
