@@ -1138,11 +1138,11 @@ export function BottomSheet({ open, onClose, title, children, className }: Botto
       />
       <div
         className={cn(
-          "absolute bottom-0 left-0 right-0 rounded-t-[var(--radius-card)] bg-[var(--surface-card)] shadow-xl",
+          "absolute bottom-0 left-0 right-0 flex flex-col rounded-t-[var(--radius-card)] bg-[var(--surface-card)] shadow-xl",
           "animate-slide-up",
           className,
         )}
-        style={{ maxHeight: "calc(100vh - env(safe-area-inset-bottom))" }}
+        style={{ maxHeight: "calc(100dvh - env(safe-area-inset-bottom))" }}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-tile)] bg-[var(--surface-card)] px-4 py-3">
           <h2 id="bottom-sheet-title" className="font-manrope font-semibold text-[var(--ink-primary)]">
@@ -1157,7 +1157,7 @@ export function BottomSheet({ open, onClose, title, children, className }: Botto
             <ChevronDown className="h-6 w-6" />
           </button>
         </div>
-        <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto">
+        <div className="min-h-0 flex-1 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto">
           {children}
         </div>
       </div>

@@ -2,7 +2,8 @@
 
 import { useState, useMemo, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Save, Edit, Trash2, X, Users, Wand2, Calendar, Target, Zap, Layers } from "lucide-react";
+import { Plus, Save, Edit, Trash2, X, Users, Wand2, Calendar, Target, Zap, Layers, ChevronDown } from "lucide-react";
+import { cn } from "@/lib/cn";
 import {
   generateDuesForCategoryAction,
   generateAllDuesAction,
@@ -141,6 +142,11 @@ export function CollectionDefinitionsTab({
   const [editingDefinition, setEditingDefinition] = useState<CollectionDefinitionItem | null>(null);
   const [formState, setFormState] = useState<CollectionState>(undefined);
   const [isPending, setIsPending] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // Two list sections: shown in Payment Received first, then hidden
+  const visibleItems = useMemo(() => items.filter((i) => i.showInPaymentReceived), [items]);
+  const hiddenItems = useMemo(() => items.filter((i) => !i.showInPaymentReceived), [items]);
 
   const frequencyLabels: Record<string, string> = {
     WEEKLY: labels.weekly ?? "Weekly",
@@ -556,101 +562,147 @@ export function CollectionDefinitionsTab({
 
       {/* List */}
       <Card className="overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>{labels.collectionDefinitions ?? "Collection Definitions"}</CardTitle>
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <CardTitle className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0">{labels.collectionDefinitions ?? "Collection Definitions"}</span>
+            <Badge tone="neutral">{items.length}</Badge>
+          </CardTitle>
           <Button
             type="button"
             size="sm"
-            variant="secondary"
+            variant={showAddForm ? "secondary" : "primary"}
             onClick={() => {
               setEditingDefinition(null);
               setShowAddForm(!showAddForm);
             }}
-            className="gap-1.5"
+            className="shrink-0 gap-1.5"
           >
-            <Plus className="h-4 w-4" />
-            <span>{showAddForm ? labels.cancel : labels.addCollectionDefinition ?? "Add Collection Definition"}</span>
+            {showAddForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {showAddForm ? (
+              <span>{labels.cancel}</span>
+            ) : (
+              <>
+                <span className="sm:hidden">{labels.addCategory ?? "Add"}</span>
+                <span className="hidden sm:inline">{labels.addCollectionDefinition ?? "Add Collection Definition"}</span>
+              </>
+            )}
           </Button>
         </CardHeader>
-        {/* Sort: showInPaymentReceived=true first, then false */}
-        {(() => {
-          const sortedItems = useMemo(
-            () => [...items].sort((a, b) => {
-              if (a.showInPaymentReceived === b.showInPaymentReceived) return 0;
-              return a.showInPaymentReceived ? -1 : 1;
-            }),
-            [items]
-          );
-          return (
-            <ul className="divide-y divide-[var(--border-subtle)] min-w-[600px]">
-              {sortedItems.length === 0 && (
-                <li className="px-5 py-6 text-xs text-[var(--ink-muted)]">—</li>
-              )}
-              {sortedItems.map((item) => (
-            <li key={item.id} className="px-5 py-2.5 whitespace-nowrap">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm">{item.name}</p>
-                  <p className="num text-[11px] text-[var(--ink-muted)]">
-                    {item.meta}
-                    {item.code && ` · ${item.code}`}
-                    {item.donorEligibility && ` · ${donorEligibilityLabels[item.donorEligibility] ?? item.donorEligibility}`}
-                    {item.memberAssignment && ` · ${memberAssignmentLabels[item.memberAssignment] ?? item.memberAssignment}`}
-                    {item.dueGeneration && ` · ${dueGenerationLabels[item.dueGeneration] ?? item.dueGeneration}`}
-                    {item.settlementPolicy && ` · ${settlementPolicyLabels[item.settlementPolicy] ?? item.settlementPolicy}`}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {item.active === false ? <Badge tone="neutral">{labels.inactive}</Badge> : <Badge tone="success">{labels.active}</Badge>}
-                  {item.showInPaymentReceived ? (
-                    <Badge tone="brand">{labels.showInPaymentReceived ?? "Visible"}</Badge>
-                  ) : (
-                    <Badge tone="neutral">{labels.hiddenInPaymentReceived ?? "Hidden"}</Badge>
-                  )}
-                  {item.frequency && (
-                    <Badge tone="neutral">
-                      {frequencyLabels[item.frequency] ?? item.frequency}
-                    </Badge>
-                  )}
-                  {item.amountType && (
-                    <Badge tone="neutral">
-                      {amountTypeLabels[item.amountType] ?? item.amountType}
-                    </Badge>
-                  )}
-                  {item.defaultAmountPaise && (
-                    <Badge tone="neutral">
-                      ₹{item.defaultAmountPaise / 100}
-                    </Badge>
-                  )}
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleEdit(item)}
-                      className="h-8 w-8 p-0"
-                      aria-label={labels.edit ?? "Edit"}
-                    >
-                      <Edit className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onDelete(item)}
-                      className="h-8 w-8 p-0 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                      aria-label={labels.delete ?? "Delete"}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </li>
-              ))}
-            </ul>
-          );
-        })()}
+
+        {items.length === 0 && <p className="px-5 py-6 text-xs text-[var(--ink-muted)]">—</p>}
+
+        {[
+          { key: "visible", title: labels.showInPaymentReceived ?? "Show in Payment Received", list: visibleItems },
+          { key: "hidden", title: labels.hiddenInPaymentReceived ?? "Hidden in Payment Received", list: hiddenItems },
+        ]
+          .filter((section) => section.list.length > 0)
+          .map((section) => (
+            <section key={section.key}>
+              <h3 className="border-y border-[var(--border-subtle)] bg-[var(--surface)] px-4 py-1.5 text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)] sm:px-5">
+                {section.title} · {section.list.length}
+              </h3>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {section.list.map((item) => {
+                  const isExpanded = expandedId === item.id;
+                  const amountText = item.defaultAmountPaise
+                    ? `₹${(item.defaultAmountPaise / 100).toLocaleString("en-IN")}`
+                    : null;
+                  const amountTypeText = item.amountType ? amountTypeLabels[item.amountType] ?? item.amountType : null;
+                  const categoryText =
+                    [item.baseCategoryName, item.subcategoryName].filter(Boolean).join(" › ") || item.meta;
+                  const details: { label: string; value: string | null | undefined }[] = [
+                    { label: labels.category ?? "Category", value: categoryText },
+                    { label: labels.amountType ?? "Amount Type", value: [amountTypeText, amountText].filter(Boolean).join(" · ") },
+                    { label: labels.frequency ?? "Frequency", value: item.frequency && (frequencyLabels[item.frequency] ?? item.frequency) },
+                    { label: labels.donorEligibility ?? "Donor Eligibility", value: item.donorEligibility && (donorEligibilityLabels[item.donorEligibility] ?? item.donorEligibility) },
+                    { label: labels.memberAssignment ?? "Member Assignment", value: item.memberAssignment && (memberAssignmentLabels[item.memberAssignment] ?? item.memberAssignment) },
+                    { label: labels.dueGeneration ?? "Due Generation", value: item.dueGeneration && (dueGenerationLabels[item.dueGeneration] ?? item.dueGeneration) },
+                    { label: labels.settlementPolicy ?? "Settlement Policy", value: item.settlementPolicy && (settlementPolicyLabels[item.settlementPolicy] ?? item.settlementPolicy) },
+                    { label: labels.description ?? "Description", value: item.description },
+                  ];
+
+                  return (
+                    <li key={item.id} className="px-4 py-3 sm:px-5">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-3">
+                            <p className={cn("min-w-0 break-words text-sm font-medium", item.active === false && "text-[var(--ink-muted)]")}>
+                              {item.name}
+                              {item.code && (
+                                <span className="num ml-1.5 text-[11px] font-normal text-[var(--ink-muted)]">{item.code}</span>
+                              )}
+                            </p>
+                            {(amountText || amountTypeText) && (
+                              <span
+                                className={cn(
+                                  "num shrink-0 whitespace-nowrap",
+                                  amountText ? "text-sm font-semibold text-[var(--brand)]" : "text-xs text-[var(--ink-muted)]",
+                                )}
+                              >
+                                {amountText ?? amountTypeText}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {item.active === false ? <Badge tone="neutral">{labels.inactive}</Badge> : <Badge tone="success">{labels.active}</Badge>}
+                            {item.frequency && <Badge tone="neutral">{frequencyLabels[item.frequency] ?? item.frequency}</Badge>}
+                            {item.donorEligibility && (
+                              <Badge tone="neutral">{donorEligibilityLabels[item.donorEligibility] ?? item.donorEligibility}</Badge>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 sm:shrink-0 sm:justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                            aria-expanded={isExpanded}
+                            className="inline-flex items-center gap-1 rounded-md py-1 text-xs font-medium text-[var(--brand)] hover:underline"
+                          >
+                            {labels.details ?? "Details"}
+                            <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-180")} />
+                          </button>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleEdit(item)}
+                              className="h-8 w-8 p-0"
+                              aria-label={labels.edit ?? "Edit"}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => onDelete(item)}
+                              className="h-8 w-8 p-0 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                              aria-label={labels.delete ?? "Delete"}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                      {isExpanded && (
+                        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2.5 text-xs">
+                          {details
+                            .filter((d) => d.value)
+                            .map((d) => (
+                              <div key={d.label} className="contents">
+                                <dt className="text-[var(--ink-muted)]">{d.label}</dt>
+                                <dd className="min-w-0 break-words text-right">{d.value}</dd>
+                              </div>
+                            ))}
+                        </dl>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
       </Card>
     </div>
   );
@@ -964,6 +1016,10 @@ export function AssignmentsTab({
 }
 
 // ----- Main Collections Tab -----
+// On phones the icon sits above a smaller, wrapping label so long (incl. Hindi/Urdu) labels aren't cut off
+const SUB_TAB_CLASS =
+  "min-w-0 flex-col gap-1 px-1 py-2 text-center text-[11px] leading-tight sm:flex-row sm:gap-1.5 sm:px-3 sm:text-sm";
+
 export function CollectionsTab({
   labels,
   collectionDefinitionItems,
@@ -988,17 +1044,17 @@ export function CollectionsTab({
   return (
     <Tabs defaultValue="categories" className="w-full">
       <TabsList className="grid w-full grid-cols-3">
-        <TabsTrigger value="categories">
-          <Layers className="h-4 w-4 mr-1.5" />
-          {labels.collectionDefinitions ?? "Categories"}
+        <TabsTrigger value="categories" className={SUB_TAB_CLASS}>
+          <Layers className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">{labels.collectionDefinitions ?? "Categories"}</span>
         </TabsTrigger>
-        <TabsTrigger value="events">
-          <Calendar className="h-4 w-4 mr-1.5" />
-          {labels.collectionEvents ?? "Events"}
+        <TabsTrigger value="events" className={SUB_TAB_CLASS}>
+          <Calendar className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">{labels.collectionEvents ?? "Events"}</span>
         </TabsTrigger>
-        <TabsTrigger value="assignments">
-          <Users className="h-4 w-4 mr-1.5" />
-          {labels.assignments ?? "Assignments"}
+        <TabsTrigger value="assignments" className={SUB_TAB_CLASS}>
+          <Users className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">{labels.assignments ?? "Assignments"}</span>
         </TabsTrigger>
       </TabsList>
 

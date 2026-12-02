@@ -191,6 +191,7 @@ export default async function SettingsPage({
     cancel: t("cancel"),
     update: t("update"),
     addCategory: t("addCategory"),
+    details: t("details"),
     addExpenseCategory: t("addExpenseCategory"),
     code: t("code"),
     restrictedPurpose: t("restrictedPurpose"),
