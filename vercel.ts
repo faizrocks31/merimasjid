@@ -34,5 +34,8 @@ export const config: VercelConfig = {
   ],
 
   // Regions for edge functions (if any)
-  regions: ['bom1'], // Mumbai region for India-based users
+  // Run functions next to the database (Neon, AWS us-east-2 Ohio). In Mumbai
+  // (bom1) every query crossed India<->US (~200ms each, 10-20 per page).
+  // If the DB ever moves (e.g. Neon Singapore), move this with it.
+  regions: ['cle1'],
 };

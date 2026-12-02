@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
@@ -100,9 +101,14 @@ export type CurrentUser = {
 
 /**
  * Resolves the signed-in user and re-validates their membership against the
- * database on every call. Never trust the role or masjidId in the cookie alone.
+ * database on every request. Never trust the role or masjidId in the cookie alone.
+ *
+ * Wrapped in React `cache()` so the layout, the page and any server action in
+ * the same request share one lookup instead of re-running ~5 queries each.
  */
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+export const getCurrentUser = cache(loadCurrentUser);
+
+async function loadCurrentUser(): Promise<CurrentUser | null> {
   const session = await readSession();
   if (!session) return null;
 

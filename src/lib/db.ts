@@ -32,11 +32,16 @@ function connectionString(): string {
 
 function createClient(): PrismaClient {
   const url = connectionString();
-  console.log('[DEBUG db.ts] Creating new PrismaClient, DATABASE_URL:', url.substring(0, 60));
   const adapter = new PrismaPg({ connectionString: url });
   return new PrismaClient({
     adapter,
-    log: process.env.NODE_ENV === "development" ? ["warn", "error", "query"] : ["error"],
+    // Logging every query slows dev down a lot; opt in with PRISMA_LOG_QUERIES=1.
+    log:
+      process.env.PRISMA_LOG_QUERIES === "1"
+        ? ["warn", "error", "query"]
+        : process.env.NODE_ENV === "development"
+          ? ["warn", "error"]
+          : ["error"],
   });
 }
 
@@ -49,14 +54,12 @@ function shouldRecreateClient(): boolean {
 // Lazy getter - only creates client when actually used
 function getPrismaClient(): PrismaClient {
   if (shouldRecreateClient()) {
-    console.log('[DEBUG db.ts] DATABASE_URL changed, recreating PrismaClient');
     globalForPrisma.prisma = undefined;
     globalForPrisma.prismaUrl = undefined;
   }
   if (!globalForPrisma.prisma) {
     globalForPrisma.prisma = createClient();
     globalForPrisma.prismaUrl = process.env.DATABASE_URL;
-    console.log('[DEBUG db.ts] Prisma client exported, isNew: true');
   }
   return globalForPrisma.prisma;
 }

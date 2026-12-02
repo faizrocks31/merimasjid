@@ -1,4 +1,4 @@
-import { setTelegramConfig, setEmailConfig, getTelegramSetupInstructions, sendNotification } from "./notifications";
+import { setTelegramConfig, setEmailConfig, sendNotification } from "./notifications";
 
 // Initialize notification configs from env
 export function initNotifications() {
@@ -10,8 +10,8 @@ export function initNotifications() {
     });
     console.log("✅ Telegram notifications enabled");
   } else {
-    console.log("⚠️  Telegram not configured - add TELEGRAM_BOT_TOKEN to .env");
-    console.log(getTelegramSetupInstructions());
+    // Silent: this runs on every server module load. See
+    // getTelegramSetupInstructions() for how to set up the bot.
   }
 
   // Email (optional)

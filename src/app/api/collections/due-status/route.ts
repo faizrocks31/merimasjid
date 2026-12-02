@@ -76,6 +76,9 @@ export async function GET(request: NextRequest) {
             status: true,
           },
         },
+        // Loaded with the periods in one round trip instead of one query per
+        // period (that N+1 made this endpoint very slow against the remote DB).
+        allocations: { select: { allocatedAmountPaise: true } },
       },
       orderBy: { periodStart: "asc" },
     });
@@ -123,16 +126,7 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      // Calculate paid amount - fetch payments for this period
-      // PaymentAllocation links to Payment via paymentId, and Payment has status field
-      const payments = await prisma.paymentAllocation.findMany({
-        where: {
-          duesPeriodId: period.id,
-        },
-        select: { allocatedAmountPaise: true },
-      });
-
-      const paidAmount = payments.reduce((sum, p) => sum + p.allocatedAmountPaise, 0);
+      const paidAmount = period.allocations.reduce((sum, p) => sum + p.allocatedAmountPaise, 0);
 
       let periodStatus: "PAID" | "PENDING" | "PARTIAL";
       if (paidAmount === 0) {

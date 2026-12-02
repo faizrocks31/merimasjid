@@ -401,8 +401,6 @@ export async function generateDuesForCategory(
   const defaultGraceDays = definition.defaultGraceDays ?? 0;
   const periods = buildAllPeriods(definition, horizon, defaultDueDay, defaultGraceDays, options.startDate);
 
-  console.log(`DEBUG: Generated ${periods.length} periods from ${options.startDate.toISOString()} to ${options.endDate.toISOString()}`);
-  periods.forEach(p => console.log(`  Period: ${p.periodStart.toISOString()} to ${p.periodEnd.toISOString()}, due: ${p.dueDate.toISOString()}`));
 
   // Filter periods to the requested range
   // Convert options.startDate/endDate (naive UTC dates) to IST midnight for proper comparison
@@ -418,8 +416,6 @@ export async function generateDuesForCategory(
     p.periodStart >= startDateIst && p.periodStart <= endDateIst
   );
 
-  console.log(`DEBUG: Filtered to ${filteredPeriods.length} periods`);
-  filteredPeriods.forEach(p => console.log(`  Period: ${p.periodStart.toISOString()} to ${p.periodEnd.toISOString()}, due: ${p.dueDate.toISOString()}`));
 
   if (filteredPeriods.length === 0) {
     return { created: 0, skipped: 0, errors: ["No periods in the specified date range"] };
@@ -435,45 +431,25 @@ export async function generateDuesForCategory(
     const batch = members.slice(i, i + batchSize);
 
     try {
-      const result = await prisma.$transaction(async (tx) => {
-        let batchCreated = 0;
-        let batchSkipped = 0;
-
-        for (const member of batch) {
-          for (const period of filteredPeriods) {
-            try {
-              console.log("DEBUG: Creating dues period for member:", member.id, "periodStart:", period.periodStart.toISOString());
-              await tx.duesPeriod.create({
-                data: {
-                  masjidId,
-                  collectionDefinitionId: definition.id,
-                  memberId: member.id,
-                  periodStart: period.periodStart,
-                  periodEnd: period.periodEnd,
-                  dueDate: period.dueDate,
-                  expectedAmountPaise: period.expectedAmountPaise,
-                  status: "PENDING",
-                },
-              });
-              batchCreated++;
-            } catch (err: any) {
-              if (err.code === "P2002") {
-                console.log("P2002 error meta:", JSON.stringify(err.meta));
-                console.log("Attempting to create for member:", member.id, "period:", period.periodStart.toISOString(), "to", period.periodEnd.toISOString());
-                const target = err.meta?.target;
-                if (target && (Array.isArray(target) ? target.includes("collectionDefinitionId") : target.includes("collectionDefinitionId"))) {
-                  batchSkipped++;
-                } else {
-                  throw err;
-                }
-              } else {
-                throw err;
-              }
-            }
-          }
-        }
-        return { created: batchCreated, skipped: batchSkipped };
-      });
+      // One INSERT ... ON CONFLICT DO NOTHING per batch instead of one INSERT
+      // per member per period. Existing periods (the unique
+      // collectionDefinitionId+memberId+periodStart+periodEnd key) are skipped.
+      // This also avoids the old per-row P2002 catch, which left the Postgres
+      // transaction aborted after the first duplicate.
+      const rows = batch.flatMap((member) =>
+        filteredPeriods.map((period) => ({
+          masjidId,
+          collectionDefinitionId: definition.id,
+          memberId: member.id,
+          periodStart: period.periodStart,
+          periodEnd: period.periodEnd,
+          dueDate: period.dueDate,
+          expectedAmountPaise: period.expectedAmountPaise,
+          status: "PENDING",
+        })),
+      );
+      const inserted = await prisma.duesPeriod.createMany({ data: rows, skipDuplicates: true });
+      const result = { created: inserted.count, skipped: rows.length - inserted.count };
 
       totalCreated += result.created;
       totalSkipped += result.skipped;
