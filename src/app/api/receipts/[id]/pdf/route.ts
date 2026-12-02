@@ -3,9 +3,14 @@ import { getCurrentUser } from "@/lib/auth";
 import { getDictionary } from "@/i18n";
 import { loadReceipt } from "@/modules/receipts/load";
 import { buildReceiptView } from "@/modules/receipts/view";
+import { renderReceiptPdfChromium } from "@/modules/receipts/pdf-chromium";
 import { renderReceiptPdfLib } from "@/modules/receipts/pdf-lib";
 
 export const dynamic = "force-dynamic";
+// Chromium needs the Node.js runtime and a little time on a cold start
+// (it unpacks the browser into /tmp on first use).
+export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function GET(
   request: Request,
@@ -27,16 +32,22 @@ export async function GET(
     const url = new URL(request.url);
     const duplicate = url.searchParams.get("duplicate") === "1";
 
-    console.log("[PDF] Starting PDF generation for payment:", payment.receiptNo);
     const view = buildReceiptView(payment, {
       duplicate,
       footerText: t("thankYou"),
       taxNote: t("taxNote"),
     });
 
-    console.log("[PDF] View built, generating PDF...");
-    const pdf = await renderReceiptPdfLib(view, t("taxNote"));
-    console.log("[PDF] PDF generated, size:", pdf.length, "bytes");
+    let pdf: Uint8Array;
+    try {
+      // Primary: Chromium renders Hindi correctly and matches the on-screen design.
+      pdf = await renderReceiptPdfChromium(view, t("taxNote"));
+    } catch (chromiumError) {
+      // Fallback so a download never fails outright. pdf-lib cannot shape
+      // Devanagari properly, so this copy is readable but less polished.
+      console.error("[receipt-pdf] Chromium render failed, falling back to pdf-lib:", chromiumError);
+      pdf = await renderReceiptPdfLib(view, t("taxNote"));
+    }
 
     if (!pdf || pdf.length === 0) {
       throw new Error("Generated PDF is empty");

@@ -1,56 +1,78 @@
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser } from "playwright-core";
 import type { ReceiptView } from "@/modules/receipts/view";
-import { readFileSync } from "fs";
-import { join } from "path";
-
-// Global browser instance (reuse across requests)
-let browserInstance: Browser | null = null;
+import { PAYMENT_MODE_LABELS } from "@/lib/constants";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 /**
- * Get or create a shared browser instance
+ * Why Chromium: the receipt is mostly Hindi. Devanagari needs real OpenType
+ * shaping (conjuncts such as स्ज/द्द, the pre-base ि matra, mark positioning).
+ * pdf-lib cannot do that, so its output is garbled. Chromium shapes text with
+ * HarfBuzz, so the PDF matches what the browser shows.
+ *
+ * On Vercel (and any AWS Lambda style runtime) there is no system browser, so
+ * we use @sparticuz/chromium, a Chromium build packaged for serverless. Locally
+ * we use the browser installed by Playwright (`npx playwright install chromium`)
+ * or the one at CHROMIUM_EXECUTABLE_PATH.
  */
-async function getBrowser(): Promise<Browser> {
-  if (browserInstance && browserInstance.isConnected()) {
-    return browserInstance;
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+async function launchBrowser(): Promise<Browser> {
+  if (IS_SERVERLESS) {
+    const sparticuz = (await import("@sparticuz/chromium")).default;
+    return chromium.launch({
+      executablePath: await sparticuz.executablePath(),
+      args: sparticuz.args,
+      headless: true,
+    });
   }
-  browserInstance = await chromium.launch({
+  return chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ["--no-sandbox", "--disable-setuid-sandbox", "--font-render-hinting=medium"],
+    headless: true,
   });
-  return browserInstance;
 }
 
-/**
- * Load local Poppins font as base64 for CSS @font-face
- */
-async function getFontFaces(): Promise<string> {
-  const fontDir = join(process.cwd(), "public", "fonts");
-  const fonts = [
-    { file: "Poppins-Regular.woff2", weight: 400 },
-    { file: "Poppins-Medium.woff2", weight: 500 },
-    { file: "Poppins-SemiBold.woff2", weight: 600 },
-    { file: "Poppins-Bold.woff2", weight: 700 },
-  ];
+// view.mode holds the display label ("Cash"), not the enum key ("CASH").
+function isSelectedMode(viewMode: string, mode: string): boolean {
+  return viewMode === mode || viewMode === (PAYMENT_MODE_LABELS[mode] ?? mode);
+}
 
-  let css = "";
-  for (const font of fonts) {
-    try {
-      const buffer = readFileSync(join(fontDir, font.file));
-      const base64 = buffer.toString("base64");
-      css += `
-        @font-face {
-          font-family: "Poppins";
+// Serverless Chromium ships with almost no system fonts, so every font the
+// receipt uses is embedded. Poppins covers Latin, Devanagari and ₹; Noto Sans
+// Devanagari is the fallback for any glyph Poppins lacks.
+const FONT_FILES = [
+  { family: "Poppins", file: "Poppins-Regular.ttf", weight: 400 },
+  { family: "Poppins", file: "Poppins-Medium.ttf", weight: 500 },
+  { family: "Poppins", file: "Poppins-SemiBold.ttf", weight: 600 },
+  { family: "Poppins", file: "Poppins-Bold.ttf", weight: 700 },
+  { family: "Noto Sans Devanagari", file: "NotoSansDevanagari-Regular.ttf", weight: 400 },
+  { family: "Noto Sans Devanagari", file: "NotoSansDevanagari-Bold.ttf", weight: 700 },
+] as const;
+
+let fontFaceCssCache: string | null = null;
+
+async function getFontFaces(): Promise<string> {
+  if (fontFaceCssCache) return fontFaceCssCache;
+  const fontDir = path.join(process.cwd(), "public", "fonts");
+  const faces = await Promise.all(
+    FONT_FILES.map(async (font) => {
+      try {
+        const base64 = (await readFile(path.join(fontDir, font.file))).toString("base64");
+        return `@font-face {
+          font-family: "${font.family}";
           font-weight: ${font.weight};
           font-style: normal;
-          font-display: swap;
-          src: url(data:font/woff2;base64,${base64}) format("woff2");
-          unicode-range: U+0000-00FF, U+0900-097F, U+1CD0-1CF6, U+1CF8-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF;
-        }
-      `;
-    } catch (e) {
-      console.warn(`Font file not found: ${font.file}, using fallback`);
-    }
-  }
-  return css;
+          src: url(data:font/ttf;base64,${base64}) format("truetype");
+        }`;
+      } catch {
+        console.warn(`[receipt-pdf] Font file not found: ${font.file}`);
+        return "";
+      }
+    }),
+  );
+  fontFaceCssCache = faces.join("\n");
+  return fontFaceCssCache;
 }
 
 /**
@@ -58,10 +80,15 @@ async function getFontFaces(): Promise<string> {
  * Renders the HTML template and prints to PDF with A5 portrait size (148mm x 210mm)
  */
 export async function renderReceiptPdfChromium(view: ReceiptView, taxNote: string): Promise<Uint8Array> {
-  const browser = await getBrowser();
-  const page = await browser.newPage();
+  // A fresh browser per request. Serverless Chromium runs with
+  // --single-process, so a browser kept warm between requests dies when its
+  // page closes and the next request would fail. Launching is quick once the
+  // binary has been unpacked to /tmp on the first (cold) request.
+  const browser = await launchBrowser();
 
   try {
+    const page = await browser.newPage();
+
     // Get font face CSS
     const fontFaceCss = await getFontFaces();
 
@@ -69,8 +96,10 @@ export async function renderReceiptPdfChromium(view: ReceiptView, taxNote: strin
     const html = buildReceiptHtml(view, taxNote, fontFaceCss);
 
     // Set content and wait for fonts to load
-    await page.setContent(html, { waitUntil: "networkidle" });
-    await page.waitForFunction(() => document.fonts.ready);
+    // Everything is inline (fonts are data: URLs), so "load" is enough; then
+    // wait for the web fonts so text is never printed in a fallback face.
+    await page.setContent(html, { waitUntil: "load" });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
     // Generate PDF with A5 portrait (148mm x 210mm)
     const pdfBuffer = await page.pdf({
@@ -83,7 +112,7 @@ export async function renderReceiptPdfChromium(view: ReceiptView, taxNote: strin
 
     return new Uint8Array(pdfBuffer);
   } finally {
-    await page.close();
+    await browser.close().catch(() => undefined);
   }
 }
 
@@ -135,7 +164,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
   const escapedFooterText = escapeHtml(footerText);
 
   const paymentModesHtml = ["CASH","UPI","BANK_TRANSFER","OTHER"].map(mode =>
-    '<label class="payment-mode-item"><input type="checkbox" ' + (view.mode===mode?"checked":"") + ' disabled /><span>' + escapeHtml(modeMap[mode]||mode) + '</span></label>'
+    '<label class="payment-mode-item"><input type="checkbox" ' + (isSelectedMode(view.mode, mode)?"checked":"") + ' disabled /><span>' + escapeHtml(modeMap[mode]||mode) + '</span></label>'
   ).join("");
 
   const statusWatermarkHtml = (isDuplicate || isCancelled)
@@ -281,7 +310,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '    .header-band .corner-icon svg { width: 32px; height: 32px; }',
     '    .header-band h1 {',
     '      color: white;',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 700;',
     '      font-size: 38px;',
     '      text-align: center;',
@@ -289,7 +318,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '    }',
     '    .header-band .meta {',
     '      margin-top: 8px;',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 500;',
     '      font-size: 12px;',
     '      text-transform: uppercase;',
@@ -309,7 +338,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      flex-direction: column;',
     '    }',
     '    .header-band .receipt-info label {',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 700;',
     '      font-size: 12px;',
     '      color: var(--gold-accent);',
@@ -318,7 +347,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      margin-bottom: 4px;',
     '    }',
     '    .header-band .receipt-info .value {',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 500;',
     '      font-size: 16px;',
     '      color: white;',
@@ -335,7 +364,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      border-radius: 9999px;',
     '      background: var(--gold-accent);',
     '      color: black;',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 700;',
     '      font-size: 19px;',
     '      letter-spacing: 0.05em;',
@@ -349,7 +378,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '    .field-content { flex: 1; }',
     '    .field-label {',
     '      display: block;',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 700;',
     '      font-size: 15px;',
     '      color: var(--brand-primary);',
@@ -362,7 +391,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      align-items: flex-end;',
     '    }',
     '    .field-value {',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 500;',
     '      font-size: 14px;',
     '      color: var(--ink-primary);',
@@ -373,7 +402,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '    .payment-modes { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }',
     '    .payment-mode-item { display: flex; align-items: center; gap: 6px; }',
     '    .payment-mode-item input { width: 16px; height: 16px; accent-color: var(--brand-primary); }',
-    '    .payment-mode-item span { font-family: "Poppins", sans-serif; font-size: 12px; color: var(--ink-primary); }',
+    '    .payment-mode-item span { font-family: "Poppins", "Noto Sans Devanagari", sans-serif; font-size: 12px; color: var(--ink-primary); }',
     '',
     '    .amount-receiver { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }',
     '    @media (min-width: 400px) { .amount-receiver { flex-direction: row; } }',
@@ -400,7 +429,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      pointer-events: none;',
     '    }',
     '    .amount-label {',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 600;',
     '      font-size: 12px;',
     '      text-transform: uppercase;',
@@ -409,7 +438,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      margin-bottom: 4px;',
     '    }',
     '    .amount-value {',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-weight: 700;',
     '      font-size: 28px;',
     '      color: var(--gold-accent);',
@@ -433,16 +462,16 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '      text-align: right;',
     '    }',
     '    .receiver-name {',
-    '      font-family: "Poppins", sans-serif;',
+    '      font-family: "Poppins", "Noto Sans Devanagari", sans-serif;',
     '      font-size: 12px;',
     '      color: var(--ink-primary);',
     '    }',
     '    .receiver-name strong { font-weight: 600; }',
     '    .signature-line { width: 100%; border-top: 1px solid var(--ink-muted); padding-top: 8px; margin-top: 8px; }',
-    '    .signature-text { font-family: "Poppins", sans-serif; font-weight: 500; font-size: 12px; color: var(--ink-muted); }',
+    '    .signature-text { font-family: "Poppins", "Noto Sans Devanagari", sans-serif; font-weight: 500; font-size: 12px; color: var(--ink-muted); }',
     '',
     '    .footer-band { margin: 20px -12px -12px -12px; padding: 14px 12px; border-radius: 0 0 22px 22px; background: var(--brand-hero); border-top: 2px solid var(--brand-primary); }',
-    '    .footer-band p { color: white; text-align: center; font-family: "Poppins", sans-serif; font-size: 12.5px; line-height: 1.6; }',
+    '    .footer-band p { color: white; text-align: center; font-family: "Poppins", "Noto Sans Devanagari", sans-serif; font-size: 12.5px; line-height: 1.6; }',
     '',
     '    @media print { .no-print { display: none !important; } body { background: white; } .print-sheet { box-shadow: none; border: none; max-width: none; } }',
     '  </style>',

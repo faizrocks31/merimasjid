@@ -6,7 +6,20 @@ const nextConfig: NextConfig = {
     "@prisma/adapter-pg",
     "regenerator-runtime",
     "@pdf-lib/fontkit",
+    // Serverless Chromium for receipt PDFs: must stay unbundled so its
+    // compressed browser binary (bin/*.br) is found at runtime.
+    "@sparticuz/chromium",
+    "playwright-core",
   ],
+  // The receipt PDF route reads these at runtime; make sure Vercel's file
+  // tracing copies them into the function bundle.
+  outputFileTracingIncludes: {
+    // Keys are globs, so "[id]" must not be written literally.
+    "/api/receipts/*/pdf": [
+      "./node_modules/@sparticuz/chromium/bin/**",
+      "./public/fonts/*.ttf",
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -17,9 +30,6 @@ const nextConfig: NextConfig = {
   },
   typescript: {
     ignoreBuildErrors: true,
-  },
-  eslint: {
-    ignoreDuringBuilds: true,
   },
 };
 
