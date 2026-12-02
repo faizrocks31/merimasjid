@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, CalendarClock, ReceiptText, Wallet, Bell, FileText, MessageCircle, Clock } from "lucide-react";
 import { getDictionary } from "@/i18n";
 import { formatPaise } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
+import { formatDate, istDateTimeParts } from "@/lib/dates";
 import { Button, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, StatCard } from "@/components/ui";
 import { PaymentStatusBadge, PeriodStatusBadge } from "@/components/status-badges";
 import { portalSummary, requirePortalMember } from "@/modules/portal/queries";
@@ -80,11 +80,15 @@ export default async function PortalHome() {
                 </div>
               ))}
             </div>
-            {member.masjid.prayerTimesUpdatedAt && (
-              <p className="mt-3 text-[11px] text-[var(--ink-muted)] text-center">
-                {t("prayerTimesLastUpdated").replace("{date}", new Date(member.masjid.prayerTimesUpdatedAt).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })).replace("{time}", new Date(member.masjid.prayerTimesUpdatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: true }))}
-              </p>
-            )}
+            {(() => {
+              // Shown in Indian time (server runs in UTC on Vercel).
+              const updated = member.masjid.prayerTimesUpdatedAt ? istDateTimeParts(member.masjid.prayerTimesUpdatedAt) : null;
+              return updated ? (
+                <p className="mt-3 text-[11px] text-[var(--ink-muted)] text-center">
+                  {t("prayerTimesLastUpdated").replace("{date}", updated.date).replace("{time}", updated.time)}
+                </p>
+              ) : null;
+            })()}
           </CardBody>
         </Card>
       )}

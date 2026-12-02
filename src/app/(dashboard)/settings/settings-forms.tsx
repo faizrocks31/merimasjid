@@ -16,6 +16,7 @@ import {
   type SettingsState,
 } from "@/modules/settings/actions";
 import { getFormFields } from "@/lib/validation";
+import { istDateTimeParts } from "@/lib/dates";
 import { Badge, Button, Card, CardHeader, CardTitle } from "@/components/ui";
 import { SimpleForm } from "@/components/forms/auto-form";
 import { AnalogTimePicker } from "@/components/forms/AnalogTimePicker";
@@ -288,19 +289,12 @@ export function PrayerTimesForm({
     startTransition(() => formAction(formData));
   };
 
-  // Format last updated date
-  const formattedLastUpdated = useMemo(() => {
-    if (!prayerTimesUpdatedAt) return null;
-    const date = new Date(prayerTimesUpdatedAt);
-    return date.toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
-  }, [prayerTimesUpdatedAt]);
+  // Format last updated date. Fixed locale + app time zone so the server and the
+  // browser render the same text (avoids a hydration mismatch).
+  const lastUpdated = useMemo(
+    () => (prayerTimesUpdatedAt ? istDateTimeParts(prayerTimesUpdatedAt) : null),
+    [prayerTimesUpdatedAt],
+  );
 
   const prayerTimeFields = [
     { key: "fajrTime", label: labels.fajrTime },
@@ -318,9 +312,9 @@ export function PrayerTimesForm({
         <h3 className="text-sm font-medium text-[var(--ink)] mb-3">{labels.prayerTimes}</h3>
         <p className="text-[11px] text-[var(--ink-muted)] mb-4">{labels.prayerTimeFormat}</p>
 
-        {formattedLastUpdated && (
+        {lastUpdated && (
           <p className="text-[11px] text-[var(--ink-muted)] mb-4">
-            {labels.prayerTimesLastUpdated.replace("{date}", formattedLastUpdated.split(",")[0]).replace("{time}", formattedLastUpdated.split(",")[1]?.trim() || "")}
+            {labels.prayerTimesLastUpdated.replace("{date}", lastUpdated.date).replace("{time}", lastUpdated.time)}
           </p>
         )}
 

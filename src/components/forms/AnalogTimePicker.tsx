@@ -53,16 +53,13 @@ function hour12To24(hour12: number, ampm: "AM" | "PM"): number {
   return ampm === "PM" ? hour12 + 12 : hour12;
 }
 
-function getHourPositions(hour: number): { x: number; y: number } {
-  const angle = ((hour % 12) * 30 - 90) * (Math.PI / 180);
-  const radius = 0.75;
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-}
+/** Label radius in the dial's SVG units (face radius is 108). */
+const DIAL_RADIUS = 84;
 
-function getMinutePositions(minute: number): { x: number; y: number } {
-  const angle = (minute * 6 - 90) * (Math.PI / 180);
-  const radius = 0.88;
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+/** Unit vector for a clock angle in degrees (0 = 12 o'clock, clockwise). */
+function unitPosition(deg: number): { x: number; y: number } {
+  const angle = (deg - 90) * (Math.PI / 180);
+  return { x: Math.cos(angle), y: Math.sin(angle) };
 }
 
 export function AnalogTimePicker({
@@ -125,33 +122,108 @@ export function AnalogTimePicker({
     setIsOpen(false);
   }, [value]);
 
-  const selectHour = useCallback((hour: number) => {
-    setTempHour(hour);
-    setMode("minute");
+  // Dial input: read the angle of the pointer from the dial centre.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const dragRef = useRef<{ active: boolean; moved: boolean }>({ active: false, moved: false });
+
+  const angleFromPointer = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const dx = e.clientX - (rect.left + rect.width / 2);
+    const dy = e.clientY - (rect.top + rect.height / 2);
+    let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+    if (deg < 0) deg += 360;
+    return deg;
   }, []);
 
-  const selectMinute = useCallback((minute: number) => {
-    setTempMinute(minute);
+  const applyAngle = useCallback(
+    (deg: number, snapMinute: boolean) => {
+      if (mode === "hour") {
+        const h = Math.round(deg / 30) % 12;
+        setTempHour(h === 0 ? 12 : h);
+      } else {
+        const step = snapMinute ? 5 : 1;
+        setTempMinute((Math.round(deg / (6 * step)) * step) % 60);
+      }
+    },
+    [mode],
+  );
+
+  const handleDialPointerDown = useCallback(
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (disabled) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = { active: true, moved: false };
+      const deg = angleFromPointer(e);
+      // A plain tap on the minute dial snaps to the nearest 5; dragging gives exact minutes.
+      if (deg !== null) applyAngle(deg, true);
+    },
+    [disabled, angleFromPointer, applyAngle],
+  );
+
+  const handleDialPointerMove = useCallback(
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (!dragRef.current.active) return;
+      dragRef.current.moved = true;
+      const deg = angleFromPointer(e);
+      if (deg !== null) applyAngle(deg, false);
+    },
+    [angleFromPointer, applyAngle],
+  );
+
+  const handleDialPointerUp = useCallback(
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (!dragRef.current.active) return;
+      const { moved } = dragRef.current;
+      dragRef.current = { active: false, moved: false };
+      const deg = angleFromPointer(e);
+      if (deg !== null) applyAngle(deg, !moved);
+      if (mode === "hour") setMode("minute");
+    },
+    [angleFromPointer, applyAngle, mode],
+  );
+
+  const handleDialPointerCancel = useCallback(() => {
+    dragRef.current = { active: false, moved: false };
   }, []);
+
+  const selectedPos = useMemo(() => {
+    if (mode === "hour") return tempHour === null ? null : unitPosition(tempHour * 30);
+    return tempMinute === null ? null : unitPosition(tempMinute * 6);
+  }, [mode, tempHour, tempMinute]);
+
+  // Typed input: while a box is focused we show exactly what the user typed (a "draft"),
+  // so "1" isn't re-padded to "01" (which used to block typing 10/11/12 or 45).
+  // The dial updates live as soon as the draft is a valid number; on blur the box is re-padded.
+  const minuteInputRef = useRef<HTMLInputElement>(null);
+  const [hourDraft, setHourDraft] = useState<string | null>(null);
+  const [minuteDraft, setMinuteDraft] = useState<string | null>(null);
 
   const handleHourInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.replace(/\D/g, "");
-    if (val) {
-      const hour = parseInt(val, 10);
-      if (hour >= 1 && hour <= 12) setTempHour(hour);
-    } else {
-      setTempHour(null);
+    const val = e.target.value.replace(/\D/g, "").slice(0, 2);
+    setHourDraft(val);
+    setMode("hour");
+    if (!val) return;
+    const hour = parseInt(val, 10);
+    if (hour >= 1 && hour <= 12) setTempHour(hour);
+    // Hour is complete (two digits, or a single digit 2-9): jump to the minute box.
+    if ((val.length === 2 || hour >= 2) && hour >= 1 && hour <= 12) {
+      setMode("minute");
+      minuteInputRef.current?.focus();
     }
   }, []);
 
   const handleMinuteInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.replace(/\D/g, "");
-    if (val) {
-      const minute = parseInt(val, 10);
-      if (minute >= 0 && minute <= 59) setTempMinute(minute);
-    } else {
-      setTempMinute(null);
-    }
+    const val = e.target.value.replace(/\D/g, "").slice(0, 2);
+    setMinuteDraft(val);
+    setMode("minute");
+    if (!val) return;
+    const minute = parseInt(val, 10);
+    if (minute >= 0 && minute <= 59) setTempMinute(minute);
+  }, []);
+
+  const selectAllOnFocus = useCallback((e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.select();
   }, []);
 
   const handleAmpmChange = useCallback((ampm: "AM" | "PM") => {
@@ -179,9 +251,14 @@ export function AnalogTimePicker({
           inputMode="numeric"
           maxLength={2}
           placeholder="HH"
-          value={tempHour?.toString().padStart(2, "0") || ""}
+          value={hourDraft ?? (tempHour?.toString().padStart(2, "0") || "")}
           onChange={handleHourInputChange}
-          onClick={() => setMode("hour")}
+          onFocus={(e) => {
+            setMode("hour");
+            setHourDraft(null);
+            selectAllOnFocus(e);
+          }}
+          onBlur={() => setHourDraft(null)}
           disabled={disabled}
           className={cn(
             "w-12 h-10 text-center text-base font-mono font-bold rounded-lg border bg-white transition-all shadow-sm",
@@ -197,9 +274,15 @@ export function AnalogTimePicker({
           inputMode="numeric"
           maxLength={2}
           placeholder="MM"
-          value={tempMinute?.toString().padStart(2, "0") || ""}
+          ref={minuteInputRef}
+          value={minuteDraft ?? (tempMinute?.toString().padStart(2, "0") || "")}
           onChange={handleMinuteInputChange}
-          onClick={() => setMode("minute")}
+          onFocus={(e) => {
+            setMode("minute");
+            setMinuteDraft(null);
+            selectAllOnFocus(e);
+          }}
+          onBlur={() => setMinuteDraft(null)}
           disabled={disabled}
           className={cn(
             "w-12 h-10 text-center text-base font-mono font-bold rounded-lg border bg-white transition-all shadow-sm",
@@ -271,142 +354,89 @@ export function AnalogTimePicker({
         </button>
       </div>
 
-      {/* 3. Clock Dial */}
-      <div className="relative flex items-center justify-center" style={{ width: "260px", height: "260px", margin: "0 auto" }}>
+      {/* 3. Clock Dial: one pointer handler picks the value from the angle (tap or drag) */}
+      <div className="relative mx-auto w-full max-w-[260px] aspect-square">
         <svg
+          ref={svgRef}
           viewBox="-120 -120 240 240"
-          className="w-full h-full drop-shadow-sm"
+          className={cn("w-full h-full drop-shadow-sm select-none", disabled ? "cursor-not-allowed" : "cursor-pointer")}
+          style={{ touchAction: "none" }}
           role="img"
           aria-label="Analog clock for time selection"
+          onPointerDown={handleDialPointerDown}
+          onPointerMove={handleDialPointerMove}
+          onPointerUp={handleDialPointerUp}
+          onPointerCancel={handleDialPointerCancel}
         >
           {/* Clock face background */}
-          <circle cx="0" cy="0" r="112" fill="var(--surface)" stroke="var(--border-subtle)" strokeWidth="2" />
-          <circle cx="0" cy="0" r="106" fill="white" />
+          <circle cx="0" cy="0" r="114" fill="var(--surface)" stroke="var(--border-subtle)" strokeWidth="2" />
+          <circle cx="0" cy="0" r="108" fill="var(--surface-card)" />
+
+          {/* Hand + selection bubble (drawn under the numbers so labels stay readable) */}
+          {selectedPos && (
+            <>
+              <line
+                x1={0}
+                y1={0}
+                x2={selectedPos.x * DIAL_RADIUS}
+                y2={selectedPos.y * DIAL_RADIUS}
+                stroke="var(--brand)"
+                strokeWidth={mode === "hour" ? 3 : 2}
+                strokeLinecap="round"
+              />
+              {/* In-between minutes (e.g. 42) get a small marker so it doesn't hide the 40/45 labels */}
+              <circle
+                cx={selectedPos.x * DIAL_RADIUS}
+                cy={selectedPos.y * DIAL_RADIUS}
+                r={mode === "minute" && tempMinute !== null && tempMinute % 5 !== 0 ? 7 : 18}
+                fill="var(--brand)"
+              />
+            </>
+          )}
 
           {/* Center pivot */}
           <circle cx="0" cy="0" r="5" fill="var(--brand)" />
 
-          {/* Hour/Minute marks and numbers */}
-          {mode === "hour" ? (
-            <>
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => {
-                const pos = getHourPositions(h);
+          {/* Numbers */}
+          {mode === "hour"
+            ? Array.from({ length: 12 }, (_, i) => i + 1).map((h) => {
+                const pos = unitPosition(h * 30);
                 const isSelected = tempHour === h;
                 return (
-                  <g key={h} className="cursor-pointer" onClick={() => !disabled && selectHour(h)}>
-                    {isSelected && (
-                      <circle
-                        cx={pos.x * 82}
-                        cy={pos.y * 82}
-                        r={18}
-                        fill="var(--brand)"
-                      />
-                    )}
-                    <text
-                      x={pos.x * 82}
-                      y={pos.y * 82 + 1}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fontSize="15"
-                      fontWeight={isSelected ? "bold" : "600"}
-                      fill={isSelected ? "white" : "var(--ink)"}
-                      className="select-none"
-                    >
-                      {h}
-                    </text>
-                  </g>
+                  <text
+                    key={h}
+                    x={pos.x * DIAL_RADIUS}
+                    y={pos.y * DIAL_RADIUS + 1}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fontSize="16"
+                    fontWeight={isSelected ? "bold" : "600"}
+                    fill={isSelected ? "white" : "var(--ink)"}
+                    pointerEvents="none"
+                  >
+                    {h}
+                  </text>
                 );
-              })}
-              {/* Hour hand */}
-              {tempHour !== null && (
-                <line
-                  x1={0}
-                  y1={0}
-                  x2={getHourPositions(tempHour).x * 60}
-                  y2={getHourPositions(tempHour).y * 60}
-                  stroke="var(--brand)"
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                />
-              )}
-            </>
-          ) : (
-            <>
-              {Array.from({ length: 12 }, (_, i) => i * 5).map((m) => {
-                const pos = getMinutePositions(m);
+              })
+            : Array.from({ length: 12 }, (_, i) => i * 5).map((m) => {
+                const pos = unitPosition(m * 6);
                 const isSelected = tempMinute === m;
                 return (
-                  <g key={m} className="cursor-pointer" onClick={() => !disabled && selectMinute(m)}>
-                    {isSelected && (
-                      <circle
-                        cx={pos.x * 86}
-                        cy={pos.y * 86}
-                        r={16}
-                        fill="var(--brand)"
-                      />
-                    )}
-                    <text
-                      x={pos.x * 86}
-                      y={pos.y * 86 + 1}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fontSize="13"
-                      fontWeight={isSelected ? "bold" : "500"}
-                      fill={isSelected ? "white" : "var(--ink-muted)"}
-                      className="select-none"
-                    >
-                      {m.toString().padStart(2, "0")}
-                    </text>
-                  </g>
+                  <text
+                    key={m}
+                    x={pos.x * DIAL_RADIUS}
+                    y={pos.y * DIAL_RADIUS + 1}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fontSize="14"
+                    fontWeight={isSelected ? "bold" : "500"}
+                    fill={isSelected ? "white" : "var(--ink)"}
+                    pointerEvents="none"
+                  >
+                    {m.toString().padStart(2, "0")}
+                  </text>
                 );
               })}
-              {/* Minute hand */}
-              {tempMinute !== null && (
-                <line
-                  x1={0}
-                  y1={0}
-                  x2={getMinutePositions(tempMinute).x * 75}
-                  y2={getMinutePositions(tempMinute).y * 75}
-                  stroke="var(--brand)"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                />
-              )}
-            </>
-          )}
-
-          {/* Larger invisible touch targets for clock numbers */}
-          {mode === "hour" ? (
-            Array.from({ length: 12 }, (_, i) => i + 1).map((h) => {
-              const pos = getHourPositions(h);
-              return (
-                <circle
-                  key={h}
-                  cx={pos.x * 82}
-                  cy={pos.y * 82}
-                  r={22}
-                  fill="transparent"
-                  onClick={() => !disabled && selectHour(h)}
-                  style={{ cursor: disabled ? "not-allowed" : "pointer" }}
-                />
-              );
-            })
-          ) : (
-            Array.from({ length: 60 }, (_, i) => i).map((m) => {
-              const pos = getMinutePositions(m);
-              return (
-                <circle
-                  key={m}
-                  cx={pos.x * 86}
-                  cy={pos.y * 86}
-                  r={14}
-                  fill="transparent"
-                  onClick={() => !disabled && selectMinute(m)}
-                  style={{ cursor: disabled ? "not-allowed" : "pointer" }}
-                />
-              );
-            })
-          )}
         </svg>
       </div>
 
@@ -487,7 +517,7 @@ export function AnalogTimePicker({
             onClick={handleCancel}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl bg-[var(--surface-card)] shadow-2xl border border-[var(--border-subtle)] p-5 animate-fade-in">
+          <div className="relative z-10 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[var(--surface-card)] shadow-2xl border border-[var(--border-subtle)] p-5 animate-fade-in">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)] mb-3">
               <h3 id="time-picker-title" className="font-bold text-base text-[var(--ink)]">
                 {label || labels.selectTime}

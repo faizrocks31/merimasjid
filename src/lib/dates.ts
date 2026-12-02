@@ -32,6 +32,21 @@ export function dateInput(value: Date | string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/**
+ * Date and time parts for showing a stored timestamp, always in Indian time
+ * (Asia/Kolkata), e.g. { date: "19 Nov 2026", time: "11:23 am" }.
+ * Same output on the server (UTC on Vercel) and in any browser, whatever the
+ * device's own clock or time zone is set to.
+ */
+export function istDateTimeParts(value: Date | string): { date: string; time: string } | null {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return null;
+  return {
+    date: d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: APP_TIMEZONE }),
+    time: d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: APP_TIMEZONE }),
+  };
+}
+
 /** Current instant. Kept behind a function so tests can be deterministic. */
 export function now(): Date {
   return new Date();
