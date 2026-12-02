@@ -2,6 +2,7 @@
 
 import type { ReceiptView } from "@/modules/receipts/view";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
+import { RECEIPT_LOGO_PATH, RECEIPT_FOOTER_TEXT, FLOURISH_SVG_PATH } from "@/components/receipts/receipt-branding";
 
 /** The receipt sheet. A5 Portrait (148mm x 210mm), Mint Green design. */
 export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: string }) {
@@ -35,7 +36,7 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
   const collector = view.collector || "—";
 
   // Footer text
-  const footerText = view.footer || taxNote;
+  const footerText = RECEIPT_FOOTER_TEXT;
 
   return (
     <div className="relative w-full" style={{ maxWidth: '100%' }}>
@@ -79,18 +80,16 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
       <div className="double-border-inner absolute inset-[3px] border border-[var(--gold-accent)] rounded-[20px] pointer-events-none" />
 
       {/* Header band */}
-      <div className="header-band relative -mx-[12px] mb-5 px-[12px] py-[16px] rounded-t-[22px] bg-[var(--brand-hero)] border-b-2 border-[var(--brand-primary)]">
-        <div className="corner-icon absolute top-1/2 -translate-y-1/2 left-[12px] text-[var(--gold-accent)]">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="32" height="32"><path d="M12 2C6.48 2 2 6.48 2 12c0 3.74 2.17 6.95 5.2 8.6L12 22l4.8-1.4C19.83 18.95 22 15.74 22 12S17.52 2 12 2zm0 2c3.53 0 6.43 2.61 6.92 6H21.17C20.63 5.02 15.84 2 12 2zm7 13.78C17.2 15.3 14.26 16 12 16c-2.26 0-5.2-.7-7.17-2.22L12 4.4l7.17 11.38z"/></svg>
-        </div>
-        <div className="corner-icon absolute top-1/2 -translate-y-1/2 right-[12px] text-[var(--gold-accent)]">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="32" height="32"><path d="M12 2C6.48 2 2 6.48 2 12c0 3.74 2.17 6.95 5.2 8.6L12 22l4.8-1.4C19.83 18.95 22 15.74 22 12S17.52 2 12 2zm0 2c3.53 0 6.43 2.61 6.92 6H21.17C20.63 5.02 15.84 2 12 2zm7 13.78C17.2 15.3 14.26 16 12 16c-2.26 0-5.2-.7-7.17-2.22L12 4.4l7.17 11.38z"/></svg>
-        </div>
-        <h1 className="text-white font-poppins font-bold text-[38px] text-center leading-[1.2]">
+      <div className="header-band relative -mx-[12px] mb-5 flex min-h-[120px] flex-col justify-center px-[68px] py-[20px] rounded-t-[22px] bg-[var(--brand-hero)] border-b-2 border-[var(--brand-primary)]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={RECEIPT_LOGO_PATH} alt="" className="logo absolute top-1/2 -translate-y-1/2 left-[10px] h-[52px] w-auto" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={RECEIPT_LOGO_PATH} alt="" className="logo absolute top-1/2 -translate-y-1/2 right-[10px] h-[52px] w-auto" />
+        <h1 className="text-white font-poppins font-bold text-[26px] text-center leading-[1.2]">
           {view.masjid.name}
         </h1>
         {(view.masjid.address || view.masjid.phone) && (
-          <div className="mt-2 font-poppins font-medium text-[12px] uppercase tracking-[0.1em] text-[var(--gold-accent)] text-center">
+          <div className="mt-2 font-poppins font-medium text-[10.5px] uppercase tracking-[0.06em] text-[var(--gold-accent)] text-center">
             {view.masjid.address}{view.masjid.address && view.masjid.phone ? "  |  " : ""}{view.masjid.phone}
           </div>
         )}
@@ -153,8 +152,10 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
       </div>
 
       {/* Footer band */}
-      <div className="footer-band mx-[-12px] mt-5 mb-[-12px] -ml-[12px] -mr-[12px] px-[12px] py-[14px] rounded-b-[22px] bg-[var(--brand-hero)] border-t-2 border-[var(--brand-primary)]">
-        <p className="text-white text-center font-poppins text-[12.5px] leading-[1.6]">{footerText}</p>
+      <div className="footer-band mx-[-12px] mt-5 mb-[-12px] -ml-[12px] -mr-[12px] px-[12px] py-[12px] rounded-b-[22px] bg-[var(--brand-hero)] border-t-2 border-[var(--brand-primary)] flex items-center justify-center gap-3">
+        <svg viewBox="0 0 42 16" fill="none" stroke="#c9a227" strokeWidth="1.4" strokeLinecap="round" className="h-4 w-10 flex-none"><path d={FLOURISH_SVG_PATH} /></svg>
+        <p className="text-[var(--gold-accent)] text-center font-poppins font-semibold text-[14px] leading-[1.5]">{footerText}</p>
+        <svg viewBox="0 0 42 16" fill="none" stroke="#c9a227" strokeWidth="1.4" strokeLinecap="round" className="h-4 w-10 flex-none -scale-x-100"><path d={FLOURISH_SVG_PATH} /></svg>
       </div>
     </article>
     </div>

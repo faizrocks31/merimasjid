@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
       // time; the tracer misses them, which crashed the whole route on load.
       "./node_modules/playwright-core/**",
       "./public/fonts/*.ttf",
+      "./public/receipt-logo.png",
     ],
   },
   turbopack: {

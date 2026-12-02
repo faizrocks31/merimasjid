@@ -1,6 +1,7 @@
 import type { Browser } from "playwright-core";
 import type { ReceiptView } from "@/modules/receipts/view";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
+import { RECEIPT_FOOTER_TEXT, FLOURISH_SVG_PATH } from "@/components/receipts/receipt-branding";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -55,6 +56,20 @@ const FONT_FILES = [
 ] as const;
 
 let fontFaceCssCache: string | null = null;
+let logoDataUrlCache: string | null = null;
+
+/** The header logo as a data: URL (the PDF page has no server to fetch from). */
+async function getLogoDataUrl(): Promise<string> {
+  if (logoDataUrlCache !== null) return logoDataUrlCache;
+  try {
+    const bytes = await readFile(path.join(process.cwd(), "public", "receipt-logo.png"));
+    logoDataUrlCache = `data:image/png;base64,${bytes.toString("base64")}`;
+  } catch {
+    console.warn("[receipt-pdf] Logo file not found: public/receipt-logo.png");
+    logoDataUrlCache = "";
+  }
+  return logoDataUrlCache;
+}
 
 async function getFontFaces(): Promise<string> {
   if (fontFaceCssCache) return fontFaceCssCache;
@@ -94,10 +109,10 @@ export async function renderReceiptPdfChromium(view: ReceiptView, taxNote: strin
     const page = await browser.newPage();
 
     // Get font face CSS
-    const fontFaceCss = await getFontFaces();
+    const [fontFaceCss, logoDataUrl] = await Promise.all([getFontFaces(), getLogoDataUrl()]);
 
     // Build HTML content
-    const html = buildReceiptHtml(view, taxNote, fontFaceCss);
+    const html = buildReceiptHtml(view, taxNote, fontFaceCss, logoDataUrl);
 
     // Set content and wait for fonts to load
     // Everything is inline (fonts are data: URLs), so "load" is enough; then
@@ -124,7 +139,7 @@ export async function renderReceiptPdfChromium(view: ReceiptView, taxNote: strin
 /**
  * Build complete HTML document with embedded styles
  */
-function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: string): string {
+function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: string, logoDataUrl: string): string {
   const isCancelled = view.status === "REVERSED";
   const isDuplicate = view.isDuplicate;
 
@@ -151,7 +166,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
   const collector = view.collector || "—";
 
   // Footer text
-  const footerText = view.footer || taxNote;
+  const footerText = RECEIPT_FOOTER_TEXT;
 
   // Amount in digits (without ₹ symbol)
   const amountDigits = view.amountText?.replace("₹", "").replace(/,/g, "").trim() || "—";
@@ -171,6 +186,8 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
   const escapedAmountDigits = escapeHtml(amountDigits);
   const escapedCollector = escapeHtml(collector);
   const escapedFooterText = escapeHtml(footerText);
+  const flourish = (cls: string) =>
+    '<svg class="' + cls + '" viewBox="0 0 42 16" fill="none" stroke="#c9a227" stroke-width="1.4" stroke-linecap="round"><path d="' + FLOURISH_SVG_PATH + '"/></svg>';
 
   const paymentModesHtml = ["CASH","UPI","BANK_TRANSFER","OTHER"].map(mode =>
     '<label class="payment-mode-item"><input type="checkbox" ' + (isSelectedMode(view.mode, mode)?"checked":"") + ' disabled /><span>' + escapeHtml(modeMap[mode]||mode) + '</span></label>'
@@ -273,16 +290,19 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '',
     '    .header-band {',
     '      position: relative;',
-    '      padding: 10px 56px 10px;',
+    '      padding: 16px 96px;',
+    '      min-height: 96px;',
+    '      display: flex;',
+    '      flex-direction: column;',
+    '      justify-content: center;',
     '      background: var(--brand-hero);',
     '      border-bottom: 2px solid var(--brand-primary);',
     '      text-align: center;',
     '    }',
-    '    .header-band .corner-icon { position: absolute; top: 50%; transform: translateY(-50%); color: var(--gold-accent); }',
-    '    .header-band .corner-icon.left { left: 16px; }',
-    '    .header-band .corner-icon.right { right: 16px; }',
-    '    .header-band .corner-icon svg { width: 28px; height: 28px; }',
-    '    .header-band h1 { color: white; font-weight: 700; font-size: 28px; line-height: 1.2; }',
+    '    .header-band .logo { position: absolute; top: 50%; transform: translateY(-50%); height: 68px; width: auto; }',
+    '    .header-band .logo.left { left: 18px; }',
+    '    .header-band .logo.right { right: 18px; }',
+    '    .header-band h1 { color: white; font-weight: 700; font-size: 30px; line-height: 1.2; }',
     '    .header-band .meta {',
     '      margin-top: 4px;',
     '      font-weight: 500;',
@@ -352,7 +372,10 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '    .signature-text { font-weight: 500; font-size: 11.5px; color: var(--ink-muted); }',
     '',
     '    .footer-band { padding: 7px 12px; background: var(--brand-hero); border-top: 2px solid var(--brand-primary); }',
-    '    .footer-band p { color: white; text-align: center; font-size: 11.5px; line-height: 1.5; }',
+    '    .footer-band { display: flex; align-items: center; justify-content: center; gap: 14px; }',
+    '    .footer-band p { color: var(--gold-accent); text-align: center; font-weight: 600; font-size: 14px; line-height: 1.5; }',
+    '    .footer-band svg { width: 40px; height: 16px; flex: none; }',
+    '    .footer-band svg.flip { transform: scaleX(-1); }',
     '  </style>',
     '</head>',
     '<body>',
@@ -361,8 +384,8 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '    <div class="watermark"><svg viewBox="0 0 100 100" fill="#E3F3EA"><path d="M50 4 L60 35 L95 35 L68 55 L78 90 L50 70 L22 90 L32 55 L5 35 L40 35 Z"/></svg></div>',
     statusWatermarkHtml,
     '    <div class="header-band">',
-    '      <div class="corner-icon left"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12c0 3.74 2.17 6.95 5.2 8.6L12 22l4.8-1.4C19.83 18.95 22 15.74 22 12S17.52 2 12 2zm0 2c3.53 0 6.43 2.61 6.92 6H21.17C20.63 5.02 15.84 2 12 2zm7 13.78C17.2 15.3 14.26 16 12 16c-2.26 0-5.2-.7-7.17-2.22L12 4.4l7.17 11.38z"/></svg></div>',
-    '      <div class="corner-icon right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12c0 3.74 2.17 6.95 5.2 8.6L12 22l4.8-1.4C19.83 18.95 22 15.74 22 12S17.52 2 12 2zm0 2c3.53 0 6.43 2.61 6.92 6H21.17C20.63 5.02 15.84 2 12 2zm7 13.78C17.2 15.3 14.26 16 12 16c-2.26 0-5.2-.7-7.17-2.22L12 4.4l7.17 11.38z"/></svg></div>',
+    (logoDataUrl ? '      <img class="logo left" src="' + logoDataUrl + '" alt="" />' : ''),
+    (logoDataUrl ? '      <img class="logo right" src="' + logoDataUrl + '" alt="" />' : ''),
     '      <h1>' + escapedMasjidName + '</h1>',
     metaHtml,
     '    </div>',
@@ -389,7 +412,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
     '        </div>',
     '      </div>',
     '    </div>',
-    '    <div class="footer-band"><p>' + escapedFooterText + '</p></div>',
+    '    <div class="footer-band">' + flourish('') + '<p>' + escapedFooterText + '</p>' + flourish('flip') + '</div>',
     '   </div>',
     '  </article>',
     '</body>',
