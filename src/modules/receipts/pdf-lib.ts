@@ -1,27 +1,16 @@
-import { PDFDocument, rgb, StandardFonts, PageSizes, type PDFPage, type PDFFont } from "pdf-lib";
+import { PDFDocument, rgb, degrees, StandardFonts, PageSizes, type PDFPage, type PDFFont } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+// @ts-expect-error -- regenerator-runtime ships no type declarations
+import regeneratorRuntime from "regenerator-runtime";
 import type { ReceiptView } from "@/modules/receipts/view";
 import { NOTO_SANS_DEVANAGARI_REGULAR_BASE64, NOTO_SANS_DEVANAGARI_BOLD_BASE64 } from "@/lib/font-data";
 
-// Register fontkit for custom font embedding - register at module load time
-// Use dynamic import to avoid build-time issues with Turbopack
-let fontkitRegistered = false;
-
-function ensureFontkitRegistered(): void {
-  if (!fontkitRegistered) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      // @pdf-lib/fontkit module itself IS the fontkit instance
-      // Register fontkit on PDFDocument.prototype (where registerFontkit method exists)
-      require("@pdf-lib/fontkit");
-      PDFDocument.prototype.registerFontkit(require("@pdf-lib/fontkit"));
-      fontkitRegistered = true;
-      console.log("[PDF] Fontkit registered successfully");
-    } catch (e) {
-      console.error("Fontkit registration failed:", e);
-      throw e;
-    }
-  }
-}
+// @pdf-lib/fontkit's prebuilt bundle calls a *global* `regeneratorRuntime`
+// when it shapes complex scripts (the Devanagari/Indic shaper). Node does not
+// provide one, so the first Hindi string drawn throws
+// "regeneratorRuntime is not defined". Install it once before any layout runs.
+const g = globalThis as { regeneratorRuntime?: unknown };
+g.regeneratorRuntime ??= regeneratorRuntime;
 
 const A5_WIDTH = PageSizes.A5[0]; // 419.528 pt (148mm)
 const A5_HEIGHT = PageSizes.A5[1]; // 595.276 pt (210mm)
@@ -43,8 +32,10 @@ const COLORS = {
   borderSubtle: rgb(0.890, 0.882, 0.847),    // #e3e1d8
   white: rgb(1, 1, 1),
   black: rgb(0, 0, 0),
-  watermark: rgb(0.89, 0.953, 0.918, 0.08), // watermark opacity
-  statusWatermark: rgb(0, 0, 0, 0.045),     // status watermark opacity
+  // pdf-lib colors have no alpha channel; transparency is set via `opacity`
+  // on each draw call instead.
+  watermark: rgb(0.89, 0.953, 0.918),
+  statusWatermark: rgb(0, 0, 0),
 };
 
 function escapeHtml(str: string): string {
@@ -163,9 +154,8 @@ export async function renderReceiptPdfLib(view: ReceiptView, taxNote: string): P
   const pdfDoc = await PDFDocument.create();
   const page = pdfDoc.addPage([A5_WIDTH, A5_HEIGHT]);
 
-  // Register fontkit before embedding custom fonts
-  await ensureFontkitRegistered();
-  console.log("[PDF] Fontkit registered");
+  // fontkit is required to embed the custom (Devanagari) TTF fonts below.
+  pdfDoc.registerFontkit(fontkit);
 
   // Load and embed Noto Sans Devanagari fonts for Hindi/Devanagari support
   const notoRegularBytes = Uint8Array.from(atob(NOTO_SANS_DEVANAGARI_REGULAR_BASE64), c => c.charCodeAt(0));
@@ -273,14 +263,23 @@ function drawWatermark(page: PDFPage) {
 }
 
 function drawStatusWatermark(page: PDFPage, text: string, boldFont: PDFFont) {
-  page.translate(A5_WIDTH / 2, A5_HEIGHT / 2);
-  page.rotate(-18 * Math.PI / 180);
+  // PDFPage has no translate()/rotate() methods; pdf-lib rotates a single
+  // draw call around its (x, y) origin via the `rotate` option.
+  const size = 48;
+  const angle = -18;
+  const width = boldFont.widthOfTextAtSize(text, size);
+  const rad = (angle * Math.PI) / 180;
+  // Offset the origin so the rotated text stays centred on the page.
+  const x = A5_WIDTH / 2 - (Math.cos(rad) * width) / 2;
+  const y = A5_HEIGHT / 2 - (Math.sin(rad) * width) / 2;
   page.drawText(text, {
-    x: -100,
-    y: 0,
-    size: 48,
+    x,
+    y,
+    size,
     font: boldFont,
     color: COLORS.statusWatermark,
+    opacity: 0.045,
+    rotate: degrees(angle),
   });
 }
 
@@ -302,7 +301,6 @@ function drawHeaderBand(page: PDFPage, view: ReceiptView, height: number, boldFo
     width: bandWidth,
     height: height,
     color: COLORS.brandHero,
-    borderRadius: 22,
   });
 
   // Bottom border of header
@@ -391,7 +389,6 @@ function drawRibbon(page: PDFPage, y: number, boldFont: PDFFont) {
     width: ribbonWidth,
     height: ribbonHeight,
     color: COLORS.goldAccent,
-    borderRadius: 9999,
   });
 
   page.drawText(text, {
@@ -587,7 +584,6 @@ function drawFooterBand(page: PDFPage, view: ReceiptView, regularFont: PDFFont) 
     width: A5_WIDTH - 2 * MARGIN,
     height: bandHeight,
     color: COLORS.brandHero,
-    borderRadius: 22,
   });
 
   // Top border
