@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { getDictionary } from "@/i18n";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -9,7 +9,11 @@ import { Logo } from "@/components/logo";
 import { PortalNav } from "./portal-nav";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
+  // Signed out (or session expired): send to the member login instead of
+  // throwing a 500. That page lives in the (portal-auth) group so this layout
+  // never wraps it.
+  const user = await getCurrentUser();
+  if (!user) redirect("/portal/login");
   // Staff use the operational dashboard; the portal is for member accounts only.
   if (user.role !== ROLES.MEMBER) redirect("/dashboard");
   if (!user.masjidId) redirect("/login");
