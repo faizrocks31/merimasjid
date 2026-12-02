@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useTransition, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Save, Edit, Trash2, X, MessageCircle } from "lucide-react";
+import { Plus, Save, Edit, Trash2, X, MessageCircle, MoonStar, Sunrise, Sun, CloudSun, Sunset, Moon } from "lucide-react";
 import {
   createExpenseCategoryAction,
   updateExpenseCategoryAction,
@@ -296,14 +296,15 @@ export function PrayerTimesForm({
     [prayerTimesUpdatedAt],
   );
 
+  // Each prayer gets an icon for its time of day and its own soft colour.
   const prayerTimeFields = [
-    { key: "fajrTime", label: labels.fajrTime },
-    { key: "sunriseTime", label: labels.sunriseTime },
-    { key: "dhuhrTime", label: labels.dhuhrTime },
-    { key: "asrTime", label: labels.asrTime },
-    { key: "maghribTime", label: labels.maghribTime },
-    { key: "ishaTime", label: labels.ishaTime },
-    { key: "jummahTime", label: labels.jummahTime },
+    { key: "fajrTime", label: labels.fajrTime, hint: labels.fajrHint, Icon: MoonStar, fg: "#3b5bdb", bg: "#e7ecff" },
+    { key: "sunriseTime", label: labels.sunriseTime, hint: labels.sunriseHint, Icon: Sunrise, fg: "#d9480f", bg: "#fff1e6" },
+    { key: "dhuhrTime", label: labels.dhuhrTime, hint: labels.dhuhrHint, Icon: Sun, fg: "#b08900", bg: "#fff8db" },
+    { key: "asrTime", label: labels.asrTime, hint: labels.asrHint, Icon: CloudSun, fg: "#e8590c", bg: "#fff0e0" },
+    { key: "maghribTime", label: labels.maghribTime, hint: labels.maghribHint, Icon: Sunset, fg: "#c2255c", bg: "#ffe8ef" },
+    { key: "ishaTime", label: labels.ishaTime, hint: labels.ishaHint, Icon: Moon, fg: "#5f3dc4", bg: "#efe9ff" },
+    { key: "jummahTime", label: labels.jummahTime, hint: labels.jummahHint, Icon: MosqueIcon, fg: "#0b6e4f", bg: "#e3f4ec" },
   ] as const;
 
   return (
@@ -318,10 +319,22 @@ export function PrayerTimesForm({
           </p>
         )}
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {prayerTimeFields.map(({ key, label }) => (
-            <div key={key}>
-              <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">{label}</label>
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+          {prayerTimeFields.map(({ key, label, hint, Icon, fg, bg }) => (
+            <div key={key} className="rounded-xl border border-[var(--border-tile)] bg-[var(--surface-card)] p-3">
+              <div className="mb-2.5 flex items-center gap-2.5">
+                <span
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                  style={{ color: fg, backgroundColor: bg }}
+                  aria-hidden="true"
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-bold leading-tight text-[var(--ink-primary)]">{label}</p>
+                  {hint ? <p className="mt-0.5 truncate text-[11px] text-[var(--ink-muted-new)]">{hint}</p> : null}
+                </div>
+              </div>
               <AnalogTimePicker
                 value={localTimes[key as keyof typeof localTimes] || ""}
                 onChange={(val) => handleTimeChange(key, val)}
@@ -1114,5 +1127,16 @@ export function CollectionDefinitionsPanel({
         </ul>
       </Card>
     </div>
+  );
+}
+/** Small mosque outline (lucide has no mosque icon). */
+function MosqueIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 21V11a8 8 0 0 1 16 0v10" />
+      <path d="M2 21h20" />
+      <path d="M12 3V1" />
+      <path d="M10 21v-4a2 2 0 0 1 4 0v4" />
+    </svg>
   );
 }

@@ -75,13 +75,41 @@ export default async function ExpensesPage() {
             {expenses.length === 0 ? (
               <EmptyState title={t("noData")} description={t("expenses")} />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* Phone: one card per expense instead of a wide table */}
+              <ul className="sm:hidden">
+                {expenses.map((e) => (
+                  <li key={e.id} className="border-b border-[var(--border-subtle)] px-4 py-3 last:border-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{e.category.name}</p>
+                        <p className="truncate text-xs text-[var(--ink-muted)]">{e.payee}</p>
+                      </div>
+                      <p className="num shrink-0 text-sm font-semibold">{formatPaise(e.amountPaise)}</p>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                      <span className="num">{formatDate(e.date)}</span> · {PAYMENT_MODE_LABELS[e.mode] ?? e.mode}
+                      {e.referenceNo ? ` · ${e.referenceNo}` : ""}
+                    </p>
+                    <p className="text-[11px] text-[var(--ink-muted)]">{e.expenseNo} · {e.enteredByUser.name}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <ExpenseStatusBadge status={e.approvalStatus} />
+                      {e.approvalStatus === "PENDING" && can(user.role, "expense:approve") ? (
+                        <ExpenseDecision expenseId={e.id} approveLabel={t("approved")} rejectLabel={t("rejected")} />
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              {/* Tablet/desktop: table */}
+              <div className="hidden overflow-x-auto sm:block">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">
                       <th className="px-4 py-2 text-start font-medium">{t("date")}</th>
                       <th className="px-3 py-2 text-start font-medium">{t("category")}</th>
-                      <th className="px-3 py-2 text-start font-medium">Payee</th>
+                      <th className="px-3 py-2 text-start font-medium">{t("payee")}</th>
                       <th className="px-3 py-2 text-end font-medium">{t("amount")}</th>
                       <th className="px-4 py-2 text-end font-medium">{t("status")}</th>
                     </tr>
@@ -112,6 +140,7 @@ export default async function ExpensesPage() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </Card>
         </div>

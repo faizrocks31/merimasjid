@@ -18,7 +18,7 @@ export default async function NewCollectionPage({
   const { t } = await getDictionary();
   const params = await searchParams;
 
-  const [masjid, members, collectionDefinitions, collectionEvents, duesPeriods] = await Promise.all([
+  const [masjid, members, collectionDefinitions, collectionEvents, duesPeriods, topAmount] = await Promise.all([
     prisma.masjid.findUnique({ where: { id: user.masjidId! } }),
     prisma.member.findMany({
       where: { masjidId: user.masjidId!, status: "ACTIVE" },
@@ -64,6 +64,18 @@ export default async function NewCollectionPage({
         collectionDefinition: { select: { id: true, name: true } },
         allocations: { where: { payment: { status: "SUCCESS" } }, select: { allocatedAmountPaise: true } },
       },
+    }),
+    // Most-used amount of the last 90 days, offered as an extra quick button.
+    prisma.payment.groupBy({
+      by: ["amountPaise"],
+      where: {
+        masjidId: user.masjidId!,
+        status: "SUCCESS",
+        createdAt: { gte: new Date(Date.now() - 90 * 86400000) },
+      },
+      _count: { amountPaise: true },
+      orderBy: { _count: { amountPaise: "desc" } },
+      take: 1,
     }),
   ]);
 
@@ -121,11 +133,14 @@ export default async function NewCollectionPage({
   // Events and legacy periods share one list; the form tells them apart by `type`.
   const allocationTargets = [...eventOptions, ...periodOptions];
 
-  // Quick amounts from category defaults or fallback
-  const quickAmounts = collectionDefinitions
-    .filter((c) => c.defaultAmountPaise && c.defaultAmountPaise > 0)
-    .map((c) => c.defaultAmountPaise!);
-  const defaultQuickAmounts = quickAmounts.length > 0 ? quickAmounts : [50000, 100000, 210000, 500000]; // ₹500, ₹1000, ₹2100, ₹5000
+  // Quick amounts: always ₹150, ₹500, ₹1,000, plus the most-used amount of
+  // the last 90 days when it is not one of those.
+  const FIXED_QUICK_AMOUNTS = [15000, 50000, 100000];
+  const mostUsed = topAmount[0]?.amountPaise;
+  const defaultQuickAmounts =
+    mostUsed && mostUsed > 0 && !FIXED_QUICK_AMOUNTS.includes(mostUsed)
+      ? [...FIXED_QUICK_AMOUNTS, mostUsed]
+      : FIXED_QUICK_AMOUNTS;
 
   const labels: Record<string, string> = {
     receivedFrom: t("receivedFrom"),

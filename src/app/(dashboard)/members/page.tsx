@@ -18,11 +18,11 @@ export default async function MembersPage({
   const params = await searchParams;
   const status = params.status === "INACTIVE" ? "INACTIVE" : params.status === "ACTIVE" ? "ACTIVE" : undefined;
 
-  // Fetch ALL active members (with dues info) for client-side search
-  // Similar to collections/new page - load upfront, filter client-side
+  // Fetch all members (with dues info) for client-side search and the
+  // status filter; the header count stays the number of ACTIVE members.
   const [members, total] = await Promise.all([
     prisma.member.findMany({
-      where: { masjidId: user.masjidId!, status: "ACTIVE" },
+      where: { masjidId: user.masjidId! },
       orderBy: { createdAt: "desc" },
       take: 2000,
       include: {
@@ -54,10 +54,11 @@ export default async function MembersPage({
     };
   });
 
-  // Default pagination values (client will handle actual pagination)
-  const defaultPage = 1;
-  const defaultPageSize = 10;
+  // Page and page size come from the URL so a refresh keeps the place.
+  const pageSizeParam = Number(params.size);
+  const defaultPageSize = [10, 25, 50, 100].includes(pageSizeParam) ? pageSizeParam : 10;
   const totalPages = Math.max(1, Math.ceil(memberOptions.length / defaultPageSize));
+  const defaultPage = Math.min(Math.max(1, Math.floor(Number(params.page)) || 1), totalPages);
 
   return (
     <>
@@ -80,6 +81,9 @@ export default async function MembersPage({
           show: t("show"),
           perPage: t("perPage"),
           back: t("back"),
+          pagePrevious: t("pagePrevious"),
+          pageNext: t("pageNext"),
+          pageShowing: t("pageShowing"),
         }}
         initialMembers={memberOptions}
         total={total}
