@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReceiptView } from "@/modules/receipts/view";
+import { PAYMENT_MODE_LABELS } from "@/lib/constants";
 
 /** The receipt sheet. A5 Portrait (148mm x 210mm), Mint Green design. */
 export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: string }) {
@@ -20,7 +21,15 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
     BANK_TRANSFER: "बैंक ट्रांसफर",
     OTHER: "अन्य",
   };
-  const paymentMode = modeMap[view.mode] || view.mode;
+
+  // view.mode holds the display label ("Cash"), not the enum key ("CASH").
+  const isSelectedMode = (mode: string) =>
+    view.mode === mode || view.mode === (PAYMENT_MODE_LABELS[mode] ?? mode);
+
+  // Registered members: "Name (MAS-003)"; walk-in donors: name only.
+  const donorLabel = view.memberNo
+    ? `${view.donorName || "—"} (${view.memberNo})`
+    : view.donorName || "—";
 
   // Collector
   const collector = view.collector || "—";
@@ -85,74 +94,44 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
             {view.masjid.address}{view.masjid.address && view.masjid.phone ? "  |  " : ""}{view.masjid.phone}
           </div>
         )}
-
-        {/* Receipt No (Left) and Date (Right) under header */}
-        <div className="mt-4 flex justify-between items-center px-2">
-          <div className="text-left">
-            <label className="block font-poppins font-bold text-[13px] text-[var(--gold-accent)] uppercase tracking-[0.05em] mb-1">रसीद संख्या</label>
-            <div className="font-poppins font-medium text-[16px] text-white">{view.receiptNo}</div>
-          </div>
-          <div className="text-right">
-            <label className="block font-poppins font-bold text-[13px] text-[var(--gold-accent)] uppercase tracking-[0.05em] mb-1">दिनांक</label>
-            <div className="font-poppins font-medium text-[16px] text-white">{view.paymentDate}</div>
-          </div>
-        </div>
       </div>
 
-      {/* Ribbon */}
-      <div className="ribbon flex justify-center mb-6">
-        <span className="inline-block px-[32px] py-[8px] rounded-full bg-[var(--gold-accent)] text-black font-poppins font-bold text-[19px] tracking-[0.05em] whitespace-nowrap">
-          रसीद
-        </span>
+      {/* Receipt no. | title | date, on one line below the header */}
+      <div className="receipt-info flex items-center justify-between gap-2 whitespace-nowrap font-poppins text-[12px] mb-5">
+        <div><span className="font-bold text-[var(--brand-primary)]">रसीद संख्या:</span> <span className="font-semibold text-[var(--ink-primary)]">{view.receiptNo}</span></div>
+        <span className="ribbon inline-block px-[18px] py-[3px] rounded-full bg-[var(--gold-accent)] text-black font-bold text-[16px]">रसीद</span>
+        <div><span className="font-bold text-[var(--brand-primary)]">दिनांक:</span> <span className="font-semibold text-[var(--ink-primary)]">{view.paymentDate}</span></div>
       </div>
 
-      {/* Fields - without numbered badges */}
+      {/* Fields: each value beside its heading */}
       <div className="fields flex flex-col gap-4">
-        <div className="field-row flex flex-col sm:flex-row gap-3">
-          <div className="field flex flex-1 items-baseline gap-3">
-            <div className="field-content flex-1">
-              <label className="field-label block font-poppins font-bold text-[15px] text-[var(--brand-primary)] mb-1">मोहतरम जनाब</label>
-              <div className="field-value-line border-b-2 border-dotted border-[var(--brand-primary)] min-h-[28px] flex items-end">
-                <span className="field-value field-value-strong font-poppins font-semibold text-[14px] text-[var(--ink-primary)]">
-                  {view.memberNo ? `${view.memberNo} — ${view.donorName || "—"}` : `__________ — ${view.donorName || "—"}`}
-                </span>
-              </div>
-            </div>
+        <div className="field flex items-baseline gap-2">
+          <span className="field-label flex-none whitespace-nowrap font-poppins font-bold text-[15px] text-[var(--brand-primary)]">मोहतरम जनाब:</span>
+          <div className="field-value-line flex-1 min-w-0 border-b-2 border-dotted border-[var(--brand-primary)] px-1">
+            <span className="field-value font-poppins font-semibold text-[14px] text-[var(--ink-primary)]">{donorLabel}</span>
           </div>
         </div>
-
-        <div className="field-row flex flex-col sm:flex-row gap-3">
-          <div className="field flex flex-1 items-baseline gap-3">
-            <div className="field-content flex-1">
-              <label className="field-label block font-poppins font-bold text-[15px] text-[var(--brand-primary)] mb-1">रुपये शब्दों में</label>
-              <div className="field-value-line border-b-2 border-dotted border-[var(--brand-primary)] min-h-[28px] flex items-end">
-                <span className="field-value field-value-text font-poppins font-normal text-[14px] text-[var(--ink-primary)]">{view.amountWords}</span>
-              </div>
-            </div>
+        <div className="field flex items-baseline gap-2">
+          <span className="field-label flex-none whitespace-nowrap font-poppins font-bold text-[15px] text-[var(--brand-primary)]">रुपये शब्दों में:</span>
+          <div className="field-value-line flex-1 min-w-0 border-b-2 border-dotted border-[var(--brand-primary)] px-1">
+            <span className="field-value font-poppins font-normal text-[14px] text-[var(--ink-primary)]">{view.amountWords}</span>
           </div>
         </div>
-
-        <div className="field-row flex flex-col sm:flex-row gap-3">
-          <div className="field flex flex-1 items-baseline gap-3">
-            <div className="field-content flex-1">
-              <label className="field-label block font-poppins font-bold text-[15px] text-[var(--brand-primary)] mb-1">आवंटन श्रेणी</label>
-              <div className="field-value-line border-b-2 border-dotted border-[var(--brand-primary)] min-h-[28px] flex items-end">
-                <span className="field-value field-value-strong font-poppins font-semibold text-[14px] text-[var(--ink-primary)]">{categoryName}</span>
-              </div>
-            </div>
+        <div className="field flex items-baseline gap-2">
+          <span className="field-label flex-none whitespace-nowrap font-poppins font-bold text-[15px] text-[var(--brand-primary)]">आवंटन श्रेणी:</span>
+          <div className="field-value-line flex-1 min-w-0 border-b-2 border-dotted border-[var(--brand-primary)] px-1">
+            <span className="field-value font-poppins font-semibold text-[14px] text-[var(--ink-primary)]">{categoryName}</span>
           </div>
-          <div className="field flex flex-1 items-baseline gap-3">
-            <div className="field-content flex-1">
-              <label className="field-label block font-poppins font-bold text-[15px] text-[var(--brand-primary)] mb-1">भुगतान का तरीका</label>
-              <div className="payment-modes flex flex-wrap gap-3 mt-1">
-                {["CASH", "UPI", "BANK_TRANSFER", "OTHER"].map((mode) => (
-                  <label key={mode} className="payment-mode-item flex items-center gap-2">
-                    <input type="checkbox" disabled checked={view.mode === mode} className="w-4 h-4 accent-[var(--brand-primary)]" />
-                    <span className="font-poppins text-[13px] text-[var(--ink-primary)]">{modeMap[mode] || mode}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
+        </div>
+        <div className="field flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="field-label flex-none whitespace-nowrap font-poppins font-bold text-[15px] text-[var(--brand-primary)]">भुगतान का तरीका:</span>
+          <div className="payment-modes flex flex-wrap gap-x-4 gap-y-1">
+            {["CASH", "UPI", "BANK_TRANSFER", "OTHER"].map((mode) => (
+              <label key={mode} className="payment-mode-item flex items-center gap-2">
+                <input type="checkbox" disabled checked={isSelectedMode(mode)} className="w-4 h-4 accent-[var(--brand-primary)]" />
+                <span className="font-poppins text-[13px] text-[var(--ink-primary)]">{modeMap[mode] || mode}</span>
+              </label>
+            ))}
           </div>
         </div>
       </div>
