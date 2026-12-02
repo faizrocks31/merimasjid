@@ -63,8 +63,11 @@ export function formatPeriodLabel(
   const d = typeof periodStart === "string" ? new Date(periodStart) : periodStart;
   if (Number.isNaN(d.getTime())) return "—";
 
-  const year = d.getFullYear();
-  const month = d.getMonth(); // 0-indexed
+  // Year/month as seen in IST: periods start at IST midnight, which is the
+  // previous day in UTC (1 Jan IST = 31 Dec UTC).
+  const ist = istParts(d);
+  const year = ist.year;
+  const month = ist.month - 1; // 0-indexed
 
   // Use Intl.DateTimeFormat for localized month names
   const monthName = new Intl.DateTimeFormat(locale, {

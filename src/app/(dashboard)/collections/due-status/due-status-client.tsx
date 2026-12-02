@@ -82,7 +82,11 @@ export function DueStatusOverviewClient({
   availableYears,
 }: DueStatusOverviewClientProps) {
   const [selectedCollectionId, setSelectedCollectionId] = useState("");
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear().toString());
+  // Default to the current year if it has dues, otherwise the latest year that does
+  const [selectedYear, setSelectedYear] = useState(() => {
+    const current = new Date().getFullYear();
+    return (availableYears.includes(current) ? current : availableYears[0] ?? current).toString();
+  });
   const [selectedFrequency, setSelectedFrequency] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [memberStatusFilter, setMemberStatusFilter] = useState("");
