@@ -1,4 +1,4 @@
-import { chromium, type Browser } from "playwright-core";
+import type { Browser } from "playwright-core";
 import type { ReceiptView } from "@/modules/receipts/view";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
 import { readFile } from "node:fs/promises";
@@ -18,6 +18,10 @@ import path from "node:path";
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 async function launchBrowser(): Promise<Browser> {
+  // Imported lazily: if anything about the browser package is broken in a
+  // deployment, only this call fails and the route can fall back to pdf-lib,
+  // instead of the whole route module failing to load.
+  const { chromium } = await import("playwright-core");
   if (IS_SERVERLESS) {
     const sparticuz = (await import("@sparticuz/chromium")).default;
     return chromium.launch({

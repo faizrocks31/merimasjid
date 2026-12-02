@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
     // Keys are globs, so "[id]" must not be written literally.
     "/api/receipts/*/pdf": [
       "./node_modules/@sparticuz/chromium/bin/**",
+      // playwright-core reads browsers.json (and other files) at require
+      // time; the tracer misses them, which crashed the whole route on load.
+      "./node_modules/playwright-core/**",
       "./public/fonts/*.ttf",
     ],
   },
