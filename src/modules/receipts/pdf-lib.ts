@@ -422,7 +422,7 @@ function drawFields(page: PDFPage, view: ReceiptView, startY: number, regularFon
     boldFont.widthOfTextAtSize(modeLabel, 15)
   ) + 12;
 
-  const categoryValue = view.purposes.map(p => p.name).join(", ") || "—";
+  const categoryValue = view.categoryText;
   const modeMap: Record<string, string> = {
     CASH: "कैश",
     UPI: "यूपीआई",

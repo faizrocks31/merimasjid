@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { ReceiptView } from "@/modules/receipts/view";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
 import { RECEIPT_LOGO_PATH, RECEIPT_FOOTER_TEXT, FLOURISH_SVG_PATH } from "@/components/receipts/receipt-branding";
@@ -13,7 +14,7 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
   const amountDigits = view.amountText?.replace("₹", "").replace(/,/g, "").trim() || "—";
 
   // Category/purpose
-  const categoryName = view.purposes.map(p => p.name).join(", ") || "—";
+  const categoryName = view.categoryText;
 
   // Payment mode in Hindi
   const modeMap: Record<string, string> = {
@@ -38,10 +39,26 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
   // Footer text
   const footerText = RECEIPT_FOOTER_TEXT;
 
+  // The sheet is a fixed A5 width (148mm ≈ 559px). On phones that is wider than
+  // the screen, so shrink the whole sheet to fit the available width (same look,
+  // just smaller). Print/PDF is unaffected: globals.css resets zoom in @media print.
+  const fitRef = useRef<HTMLDivElement>(null);
+  const [fitScale, setFitScale] = useState(1);
+  useEffect(() => {
+    const el = fitRef.current;
+    if (!el) return;
+    const SHEET_WIDTH_PX = (148 * 96) / 25.4;
+    const update = () => setFitScale(Math.min(1, el.clientWidth / SHEET_WIDTH_PX));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <div className="relative w-full" style={{ maxWidth: '100%' }}>
+    <div ref={fitRef} className="relative w-full" style={{ maxWidth: '100%' }}>
       <article
-        className="print-sheet relative mx-auto rounded-[24px] border-2 border-[var(--brand-primary)] bg-[var(--receipt-cream)] p-[15mm_12mm] shadow-sm"
+        className="print-sheet receipt-fit relative mx-auto rounded-[24px] border-2 border-[var(--brand-primary)] bg-[var(--receipt-cream)] p-[15mm_12mm] shadow-sm"
         aria-label={`Receipt ${view.receiptNo}`}
         style={{
           width: '148mm',
@@ -49,6 +66,7 @@ export function ReceiptSheet({ view, taxNote }: { view: ReceiptView; taxNote: st
           minWidth: '148mm',
           boxSizing: 'border-box',
           flexShrink: 0,
+          ...(fitScale < 1 ? { zoom: fitScale } : {}),
         }}
       >
       {/* Watermark */}

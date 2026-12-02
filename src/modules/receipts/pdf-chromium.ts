@@ -152,7 +152,7 @@ function buildReceiptHtml(view: ReceiptView, taxNote: string, fontFaceCss: strin
   const amountWords = view.amountWords || "—";
 
   // Category/purpose
-  const categoryName = view.purposes.map(p => p.name).join(", ") || "—";
+  const categoryName = view.categoryText;
 
   // Payment mode in Hindi
   const modeMap: Record<string, string> = {

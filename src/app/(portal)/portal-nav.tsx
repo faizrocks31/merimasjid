@@ -13,7 +13,9 @@ const ITEMS = [
 ];
 
 export function PortalNav({ labels }: { labels: Record<string, string> }) {
-  const pathname = usePathname();
+  // A receipt opened from "My receipts" keeps that tab highlighted.
+  const raw = usePathname();
+  const pathname = raw.startsWith("/receipts") ? "/portal/receipts" : raw;
   return (
     <nav className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-3 pb-2" aria-label="Portal">
       {ITEMS.map((item) => {

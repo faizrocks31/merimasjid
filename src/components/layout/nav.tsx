@@ -53,6 +53,11 @@ function itemsMobile(labels: Labels): NavItem[] {
   ];
 }
 
+/** Receipts live outside /transactions but belong to it in the menu. */
+function navPath(pathname: string) {
+  return pathname.startsWith("/receipts") ? "/transactions" : pathname;
+}
+
 function visible(role: Role, labels: Labels) {
   return items(labels).filter((i) => !i.permission || can(role, i.permission));
 }
@@ -77,7 +82,7 @@ function renderNavIcon({ Icon, color, active }: { Icon: React.ComponentType<{ cl
 }
 
 export function SidebarNav({ role, labels }: { role: Role; labels: Labels }) {
-  const pathname = usePathname();
+  const pathname = navPath(usePathname());
   const list = visible(role, labels);
   return (
     <nav className="flex flex-col gap-0.5 px-1.5 pb-3 flex-1 min-h-0 overflow-y-auto" aria-label="Main">
@@ -121,7 +126,7 @@ export function SidebarNav({ role, labels }: { role: Role; labels: Labels }) {
 }
 
 export function MobileNav({ role, labels }: { role: Role; labels: Labels }) {
-  const pathname = usePathname();
+  const pathname = navPath(usePathname());
   const list = visibleMobile(role, labels);
   return (
     <nav

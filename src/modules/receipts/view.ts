@@ -3,6 +3,7 @@ import { formatPaise } from "@/lib/money";
 import { paiseToHindiWords } from "@/lib/hindi-number-words";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
+import { buildCategoryText, type ReceiptAllocation } from "./period-label";
 
 export type ReceiptView = {
   masjid: {
@@ -28,6 +29,8 @@ export type ReceiptView = {
   notes: string | null;
   lines: { label: string; value: string }[];
   purposes: { name: string; amountText: string }[];
+  /** Collection names with the months/years paid, in Hindi (see period-label.ts). */
+  categoryText: string;
   reversalReason: string | null;
   footer: string;
 };
@@ -46,7 +49,7 @@ export function buildReceiptView(payment: {
   notes: string | null;
   donorMember: { memberNo: string; fullName: string } | null;
   enteredByUser: { name: string };
-  allocations: { allocatedAmountPaise: number; collectionDefinition: { name: string } }[];
+  allocations: (ReceiptAllocation & { allocatedAmountPaise: number })[];
   masjid: { name: string; address: string | null; phone: string | null; email: string | null; receiptFooter: string | null };
   reversalFor: { reason: string } | null;
 }, opts: { duplicate: boolean; periodText?: string | null; footerText: string; taxNote: string }): ReceiptView {
@@ -77,6 +80,7 @@ export function buildReceiptView(payment: {
       name: a.collectionDefinition.name,
       amountText: formatPaise(a.allocatedAmountPaise),
     })),
+    categoryText: buildCategoryText(payment.allocations),
     reversalReason: payment.reversalFor?.reason ?? null,
     footer: payment.masjid.receiptFooter ?? opts.footerText,
   };

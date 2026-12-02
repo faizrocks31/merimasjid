@@ -33,14 +33,8 @@ export default async function ReceiptPage({
   });
 
   const isStaff = user.role !== ROLES.MEMBER;
-  const whatsappText = [
-    `${view.masjid.name} — ${t("receipt")} ${view.receiptNo}`,
-    `${t("receivedFrom")}: ${view.donorName}`,
-    `${t("amount")}: ${view.amountText}`,
-    `${t("date")}: ${view.paymentDate}`,
-    view.purposes.map((p) => `${p.name}: ${p.amountText}`).join("\n"),
-    `${t("thankYou")}`,
-  ].join("\n");
+  // The WhatsApp message is always Hindi, whatever language the app is in.
+  const whatsappText = buildWhatsappText(view);
 
   return (
     <>
@@ -62,6 +56,10 @@ export default async function ReceiptPage({
             print: t("print"),
             downloadPdf: t("downloadPdf"),
             shareWhatsApp: t("shareWhatsApp"),
+            sharePreparing: t("sharePreparing"),
+            shareAttachNote: t("shareAttachNote"),
+            shareReady: t("shareReady"),
+            errorGeneric: t("errorGeneric"),
             reprint: t("reprint"),
             duplicate: t("duplicate"),
           }}
@@ -116,4 +114,23 @@ export default async function ReceiptPage({
       ) : null}
     </>
   );
+}
+
+function buildWhatsappText(view: ReturnType<typeof buildReceiptView>): string {
+  const signature = [view.masjid.name, view.masjid.phone].filter(Boolean).join(", ");
+  return [
+    `अस्सलामु अलैकुम ${view.donorName},`,
+    "",
+    `${view.masjid.name} की तरफ़ से आपका शुक्रिया।`,
+    `रसीद नंबर: ${view.receiptNo}`,
+    `रक़म: ${view.amountText}`,
+    `तारीख़: ${view.paymentDate}`,
+    view.categoryText !== "—" ? `मद: ${view.categoryText}` : null,
+    "",
+    "रसीद की PDF साथ में भेजी गई है।",
+    "जज़ाकल्लाह ख़ैर 🤲",
+    signature,
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
 }

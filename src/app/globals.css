@@ -93,11 +93,18 @@ html[lang="hi"] body {
 }
 
 /* Numbers stay LTR even inside RTL text */
-.num {
-  font-variant-numeric: tabular-nums;
-  unicode-bidi: plaintext;
-  direction: ltr;
-  display: inline-block;
+/* In the components layer so utilities like `hidden` / `sm:hidden` still win.
+   Table cells keep display: table-cell; inline-block there broke column
+   alignment in every table that marks a <td> as .num. */
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+    unicode-bidi: plaintext;
+    direction: ltr;
+  }
+  .num:not(td):not(th) {
+    display: inline-block;
+  }
 }
 
 /* Manrope font class for headlines */
@@ -127,6 +134,10 @@ html[lang="hi"] body {
     max-width: none !important;
     width: 148mm !important;
     height: 210mm !important;
+  }
+  /* On-screen fit-to-phone scaling must never affect the printed A5 sheet. */
+  .receipt-fit {
+    zoom: 1 !important;
   }
   @page {
     size: A5 portrait;

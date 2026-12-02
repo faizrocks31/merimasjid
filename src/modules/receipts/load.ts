@@ -18,7 +18,15 @@ export async function loadReceipt(paymentId: string) {
     include: {
       donorMember: { select: { id: true, memberNo: true, fullName: true } },
       enteredByUser: { select: { name: true } },
-      allocations: { include: { collectionDefinition: { select: { name: true } } } },
+      allocations: {
+        orderBy: { createdAt: "asc" },
+        include: {
+          collectionDefinition: { select: { name: true, frequency: true } },
+          // The month/year shown on the receipt comes from the due it settled.
+          duesPeriod: { select: { periodStart: true, periodEnd: true } },
+          collectionEvent: { select: { startDate: true, applicableMonth: true, applicableYear: true } },
+        },
+      },
       masjid: {
         select: {
           name: true, address: true, phone: true, email: true,

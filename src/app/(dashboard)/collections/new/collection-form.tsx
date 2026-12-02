@@ -982,7 +982,9 @@ export function CollectionForm({
 
       {/* Mobile-only: Bottom bar with confirm button and details trigger */}
       {isMobile && (
-        <div className="sticky bottom-0 z-20 border-t border-[var(--border-tile)] bg-[var(--surface-card)]/95 backdrop-blur pb-[env(safe-area-inset-bottom)] lg:hidden">
+        // Sits just above the fixed bottom menu (about 81px tall plus the
+        // phone's safe area) so the Confirm button is never hidden behind it.
+        <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 border-t border-[var(--border-tile)] bg-[var(--surface-card)]/95 backdrop-blur lg:hidden">
           <div className="px-4 py-3 space-y-3">
             {/* Compact summary */}
             <div className="flex items-center justify-between text-sm">
