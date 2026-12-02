@@ -456,7 +456,7 @@ describe("Local Admin access to its own masjid", () => {
     const res = await exportTransactions(new Request("http://localhost/api/exports/transactions"));
     expect(res.status).toBe(200);
     const csv = await res.text();
-    expect(csv).toContain("Receipt No");
+    expect(csv).toContain("Receipt / Expense No");
     // Its own payment is present; the other tenant's is not.
     expect(csv).toContain("Member of A");
     expect(csv).not.toContain("Member of B");
