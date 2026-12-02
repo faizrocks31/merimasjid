@@ -3,6 +3,7 @@ import { requireStaff } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { COLLECTION_FREQUENCY } from "@/lib/constants";
+import { monthPeriod } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +48,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Build year boundaries
-    const yearStart = new Date(`${year}-01-01`);
-    const yearEnd = new Date(`${parseInt(year) + 1}-01-01`);
+    // IST year boundaries (dues periods start at IST midnight)
+    const yearStart = monthPeriod(parseInt(year), 1).start;
+    const yearEnd = monthPeriod(parseInt(year) + 1, 1).start;
 
     // Build query for dues periods
     const where: any = {

@@ -3,7 +3,7 @@ import { requireStaff } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { COLLECTION_FREQUENCY } from "@/lib/constants";
-import { formatPeriodLabel } from "@/lib/dates";
+import { formatPeriodLabel, istParts, monthPeriod } from "@/lib/dates";
 
 // Force dynamic rendering - this route requires DATABASE_URL at runtime
 export const dynamic = "force-dynamic";
@@ -52,10 +52,6 @@ export async function GET(
       return NextResponse.json({ error: "Collection not found" }, { status: 404 });
     }
 
-    // Build year boundaries
-    const yearStart = new Date(`${year}-01-01`);
-    const yearEnd = new Date(`${parseInt(year) + 1}-01-01`);
-
     // Parse periodKey to determine what to fetch
     // Format: month-YYYY-MM, quarter-YYYY-Q, semiannual-YYYY-H, annual-YYYY, event-{eventId}, onetime-{periodId}, week-YYYY-W
     const [periodType, ...keyParts] = periodKey.split("-");
@@ -66,35 +62,32 @@ export async function GET(
       collectionDefinitionId: collectionId,
     };
 
+    // All ranges are anchored at IST midnight, matching how dues periods are stored.
+    const rangeFor = (y: number, startMonth: number, months: number) => {
+      const total = startMonth - 1 + months;
+      return {
+        gte: monthPeriod(y, startMonth).start,
+        lt: monthPeriod(y + Math.floor(total / 12), (total % 12) + 1).start,
+      };
+    };
+
     if (periodKey.startsWith("month-")) {
-      // month-YYYY-MM
+      // month-YYYY-M (1-based month)
       const [, yearStr, monthStr] = periodKey.split("-");
-      const month = parseInt(monthStr) - 1; // 0-indexed
-      const periodStart = new Date(`${yearStr}-${String(month + 1).padStart(2, "0")}-01`);
-      const periodEnd = new Date(periodStart.getFullYear(), month + 1, 0);
-      where.periodStart = { gte: periodStart, lt: new Date(periodEnd.getTime() + 1) };
+      where.periodStart = rangeFor(parseInt(yearStr), parseInt(monthStr), 1);
     } else if (periodKey.startsWith("quarter-")) {
-      // quarter-YYYY-Q
+      // quarter-YYYY-Q (1-based quarter)
       const [, yearStr, quarterStr] = periodKey.split("-");
       const quarter = parseInt(quarterStr);
-      const startMonth = (quarter - 1) * 3;
-      const periodStart = new Date(`${yearStr}-${String(startMonth + 1).padStart(2, "0")}-01`);
-      const periodEnd = new Date(periodStart.getFullYear(), startMonth + 3, 0);
-      where.periodStart = { gte: periodStart, lt: new Date(periodEnd.getTime() + 1) };
+      where.periodStart = rangeFor(parseInt(yearStr), (quarter - 1) * 3 + 1, 3);
     } else if (periodKey.startsWith("semiannual-")) {
-      // semiannual-YYYY-H
+      // semiannual-YYYY-H (0 = Jan-Jun, 1 = Jul-Dec)
       const [, yearStr, halfStr] = periodKey.split("-");
-      const half = parseInt(halfStr);
-      const startMonth = half === 0 ? 0 : 6;
-      const periodStart = new Date(`${yearStr}-${String(startMonth + 1).padStart(2, "0")}-01`);
-      const periodEnd = new Date(periodStart.getFullYear(), startMonth + 6, 0);
-      where.periodStart = { gte: periodStart, lt: new Date(periodEnd.getTime() + 1) };
+      where.periodStart = rangeFor(parseInt(yearStr), parseInt(halfStr) === 0 ? 1 : 7, 6);
     } else if (periodKey.startsWith("annual-")) {
       // annual-YYYY
       const [, yearStr] = periodKey.split("-");
-      const periodStart = new Date(`${yearStr}-01-01`);
-      const periodEnd = new Date(`${parseInt(yearStr) + 1}-01-01`);
-      where.periodStart = { gte: periodStart, lt: periodEnd };
+      where.periodStart = rangeFor(parseInt(yearStr), 1, 12);
     } else if (periodKey.startsWith("week-")) {
       // week-YYYY-W
       const [, yearStr, weekStr] = periodKey.split("-");
@@ -116,10 +109,8 @@ export async function GET(
       // period-{periodId}
       where.id = periodKey.replace("period-", "");
     } else {
-      // Default: use year boundaries
-      const yearStart = new Date(`${year}-01-01`);
-      const yearEnd = new Date(`${parseInt(year) + 1}-01-01`);
-      where.periodStart = { gte: yearStart, lt: yearEnd };
+      // Default: use the IST calendar year
+      where.periodStart = rangeFor(parseInt(year), 1, 12);
     }
 
     // Get all dues periods for this period
@@ -178,6 +169,7 @@ export async function GET(
       // Generate period label
       let periodLabel = "";
       const periodDate = new Date(period.periodStart);
+      const { year: pYear, month: pMonth } = istParts(periodDate);
       const collectionFreq = collection.frequency ?? "MONTHLY";
 
       switch (collectionFreq) {
@@ -185,13 +177,13 @@ export async function GET(
           periodLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(period.periodStart));
           break;
         case "QUARTERLY":
-          periodLabel = `Q${Math.floor(periodDate.getMonth() / 3) + 1} ${periodDate.getFullYear()}`;
+          periodLabel = `Q${Math.floor((pMonth - 1) / 3) + 1} ${pYear}`;
           break;
         case "SEMI_ANNUAL":
-          periodLabel = periodDate.getMonth() < 6 ? `First Half ${periodDate.getFullYear()}` : `Second Half ${periodDate.getFullYear()}`;
+          periodLabel = pMonth <= 6 ? `First Half ${pYear}` : `Second Half ${pYear}`;
           break;
         case "ANNUAL":
-          periodLabel = `Annual ${periodDate.getFullYear()}`;
+          periodLabel = `Annual ${pYear}`;
           break;
         case "WEEKLY":
           periodLabel = `Week ${Math.ceil((period.periodStart.getDate() + periodDate.getDay()) / 7)} ${periodDate.getFullYear()}`;

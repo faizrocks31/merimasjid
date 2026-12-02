@@ -3,6 +3,7 @@ import { requireStaff } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { getDictionary } from "@/i18n";
 import { prisma } from "@/lib/db";
+import { istParts } from "@/lib/dates";
 import { PageHeader } from "@/components/ui";
 import { DueStatusOverviewClient } from "./due-status-client";
 
@@ -43,7 +44,7 @@ export default async function DueStatusOverviewPage() {
   });
 
   const availableYears = Array.from(
-    new Set(yearsWithDues.map((d) => new Date(d.periodStart).getFullYear()))
+    new Set(yearsWithDues.map((d) => istParts(new Date(d.periodStart)).year))
   ).sort((a, b) => b - a);
 
   const labels: Record<string, string> = {

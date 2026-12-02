@@ -3,7 +3,7 @@ import { requireStaff } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { COLLECTION_FREQUENCY } from "@/lib/constants";
-import { formatPeriodLabel } from "@/lib/dates";
+import { formatPeriodLabel, istParts, monthPeriod } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -48,9 +48,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Collection not found" }, { status: 404 });
     }
 
-    // Build year boundaries
-    const yearStart = new Date(`${year}-01-01`);
-    const yearEnd = new Date(`${parseInt(year) + 1}-01-01`);
+    // Build year boundaries in IST. Dues periods start at IST midnight, so
+    // 1 January IST is 31 December 18:30 UTC and a UTC boundary would drop it.
+    const yearNum = parseInt(year);
+    const yearStart = monthPeriod(yearNum, 1).start;
+    const yearEnd = monthPeriod(yearNum + 1, 1).start;
 
     // Build query for dues periods
     const where: any = {
@@ -152,21 +154,23 @@ export async function GET(request: NextRequest) {
       // Since DuesPeriod doesn't have collectionEvent relation, we treat all as regular periodic
       // The event-based periods are handled separately via collectionEvents
       const periodDate = new Date(period.periodStart);
+      // Calendar year/month (1-based) as seen in IST
+      const { year: pYear, month: pMonth } = istParts(periodDate);
       switch (collection.frequency) {
         case COLLECTION_FREQUENCY.MONTHLY:
-          periodKey = `month-${periodDate.getFullYear()}-${periodDate.getMonth()}`;
+          periodKey = `month-${pYear}-${pMonth}`;
           periodLabel = formatPeriodLabel(period.periodStart, COLLECTION_FREQUENCY.MONTHLY);
           break;
         case COLLECTION_FREQUENCY.QUARTERLY:
-          periodKey = `quarter-${periodDate.getFullYear()}-${Math.floor(periodDate.getMonth() / 3)}`;
+          periodKey = `quarter-${pYear}-${Math.floor((pMonth - 1) / 3) + 1}`;
           periodLabel = formatPeriodLabel(period.periodStart, COLLECTION_FREQUENCY.QUARTERLY);
           break;
         case COLLECTION_FREQUENCY.SEMI_ANNUAL:
-          periodKey = `semiannual-${periodDate.getFullYear()}-${periodDate.getMonth() < 6 ? 0 : 1}`;
+          periodKey = `semiannual-${pYear}-${pMonth <= 6 ? 0 : 1}`;
           periodLabel = formatPeriodLabel(period.periodStart, COLLECTION_FREQUENCY.SEMI_ANNUAL);
           break;
         case COLLECTION_FREQUENCY.ANNUAL:
-          periodKey = `annual-${periodDate.getFullYear()}`;
+          periodKey = `annual-${pYear}`;
           periodLabel = formatPeriodLabel(period.periodStart, COLLECTION_FREQUENCY.ANNUAL);
           break;
         case COLLECTION_FREQUENCY.WEEKLY:
