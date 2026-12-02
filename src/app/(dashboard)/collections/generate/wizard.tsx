@@ -34,30 +34,37 @@ export function DueGenerationWizard({
   locale,
   collectionDefinitions,
   members,
+  initialCategoryId,
+  initialSlot,
 }: {
   strings: WizardStrings;
   locale: Locale;
   collectionDefinitions: CollectionDefinition[];
   members: Member[];
+  /** Pre-selected from a dashboard reminder ("?collection=…&slot=2026-11"). */
+  initialCategoryId?: string;
+  initialSlot?: string;
 }) {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  const preset = collectionDefinitions.find((c) => c.id === initialCategoryId && slotsPerYear(c.frequency) > 0);
+  const presetSlot = preset && initialSlot ? parseSlotKey(initialSlot) : null;
+  const [step, setStep] = useState(preset ? 2 : 1);
   const [isPending, startTransition] = useTransition();
 
-  const [categoryId, setCategoryId] = useState("");
+  const [categoryId, setCategoryId] = useState(preset?.id ?? "");
   const category = collectionDefinitions.find((c) => c.id === categoryId);
   const perYear = category ? slotsPerYear(category.frequency) : 0;
   const yearly = perYear === 1;
 
   // Members: "all" leaves the choice to the collection's own setting.
-  const [memberMode, setMemberMode] = useState<"all" | "some">("all");
+  const [memberMode, setMemberMode] = useState<"all" | "some">(preset?.memberAssignment === "SELECTED" ? "some" : "all");
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
 
   // Period
   const [thisYear] = useState(currentYear);
-  const [viewYear, setViewYear] = useState(thisYear);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [viewYear, setViewYear] = useState(presetSlot?.year ?? thisYear);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(presetSlot ? [slotKey(presetSlot)] : []));
   const [annualDueDate, setAnnualDueDate] = useState("");
   const [status, setStatus] = useState<Status | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);

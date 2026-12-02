@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ROLES } from "@/lib/constants";
+import { eventNamesForDues } from "@/modules/events/events";
 
 export type ReceiptData = Awaited<ReturnType<typeof loadReceipt>>;
 
@@ -44,7 +45,21 @@ export async function loadReceipt(paymentId: string) {
     if (!user.memberId || payment.donorMemberId !== user.memberId) return null;
   }
 
-  return payment;
+  // Dues of a one-off event carry the event's name onto the receipt.
+  const eventNames = await eventNamesForDues(
+    user.masjidId,
+    payment.allocations
+      .filter((a) => a.duesPeriod)
+      .map((a) => ({ collectionDefinitionId: a.collectionDefinitionId, periodStart: a.duesPeriod!.periodStart })),
+  );
+  const allocations = payment.allocations.map((a) => ({
+    ...a,
+    eventName: a.duesPeriod
+      ? eventNames.get(`${a.collectionDefinitionId}|${a.duesPeriod.periodStart.getTime()}`) ?? null
+      : null,
+  }));
+
+  return { ...payment, allocations };
 }
 
 export async function requireReceipt(paymentId: string) {

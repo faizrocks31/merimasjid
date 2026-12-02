@@ -4,11 +4,22 @@ import { addDays, addMonths, financialYearRange, monthPeriod, startOfToday } fro
 
 export type DateRange = { from: Date; toExclusive: Date };
 
+/**
+ * Money held for others (collections marked AMANAT, e.g. a death fund) is
+ * not the masjid's: it stays out of the masjid's income/expense totals.
+ */
+export const notAmanatPayment = {
+  NOT: { allocations: { some: { collectionDefinition: { accountType: "AMANAT" } } } },
+};
+export const notAmanatExpense = {
+  NOT: { collectionDefinition: { is: { accountType: "AMANAT" } } },
+};
+
 /** Net collection is gross SUCCESS payments minus reversals in the range. */
 export async function collectionSummary(masjidId: string, range: DateRange) {
   const [gross, reversed] = await Promise.all([
     prisma.payment.aggregate({
-      where: { masjidId, paymentDate: { gte: range.from, lt: range.toExclusive } },
+      where: { masjidId, paymentDate: { gte: range.from, lt: range.toExclusive }, ...notAmanatPayment },
       _sum: { amountPaise: true },
       _count: true,
     }),
@@ -17,6 +28,7 @@ export async function collectionSummary(masjidId: string, range: DateRange) {
         masjidId,
         status: "REVERSED",
         paymentDate: { gte: range.from, lt: range.toExclusive },
+        ...notAmanatPayment,
       },
       _sum: { amountPaise: true },
       _count: true,
@@ -41,6 +53,7 @@ export async function expenseSummary(masjidId: string, range: DateRange) {
       masjidId,
       approvalStatus: "APPROVED",
       date: { gte: range.from, lt: range.toExclusive },
+      ...notAmanatExpense,
     },
     _sum: { amountPaise: true },
     _count: true,
@@ -272,4 +285,45 @@ export async function expenseCategoryTotals(masjidId: string, range: DateRange) 
   return groups
     .map((g) => ({ name: names.get(g.categoryId) ?? "—", count: g._count, totalPaise: g._sum.amountPaise ?? 0 }))
     .sort((a, b) => b.totalPaise - a.totalPaise);
+}
+
+export type AccountBalance = { id: string; name: string; accountType: string; collectedPaise: number; spentPaise: number };
+
+/**
+ * Running balance of every special fund and amanat collection: all money
+ * received for it minus the (approved) expenses paid from it.
+ */
+export async function accountBalances(masjidId: string): Promise<AccountBalance[]> {
+  const defs = await prisma.collectionDefinition.findMany({
+    where: { masjidId, accountType: { in: ["FUND", "AMANAT"] } },
+    select: { id: true, name: true, accountType: true },
+    orderBy: { name: "asc" },
+  });
+  if (defs.length === 0) return [];
+  const ids = defs.map((d) => d.id);
+  const [received, spent, covered] = await Promise.all([
+    prisma.paymentAllocation.groupBy({
+      by: ["collectionDefinitionId"],
+      where: { collectionDefinitionId: { in: ids }, payment: { status: "SUCCESS" } },
+      _sum: { allocatedAmountPaise: true },
+    }),
+    prisma.expense.groupBy({
+      by: ["collectionDefinitionId"],
+      where: { masjidId, collectionDefinitionId: { in: ids }, approvalStatus: "APPROVED" },
+      _sum: { amountPaise: true },
+    }),
+    // Shortfalls of closed amanat events that the masjid paid in.
+    prisma.collectionEvent.groupBy({
+      by: ["collectionDefinitionId"],
+      where: { masjidId, collectionDefinitionId: { in: ids }, closeOutcome: "COVERED" },
+      _sum: { closeAmountPaise: true },
+    }),
+  ]);
+  return defs.map((d) => ({
+    ...d,
+    collectedPaise:
+      (received.find((r) => r.collectionDefinitionId === d.id)?._sum.allocatedAmountPaise ?? 0) +
+      (covered.find((r) => r.collectionDefinitionId === d.id)?._sum.closeAmountPaise ?? 0),
+    spentPaise: spent.find((r) => r.collectionDefinitionId === d.id)?._sum.amountPaise ?? 0,
+  }));
 }

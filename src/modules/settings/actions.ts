@@ -324,6 +324,12 @@ async function validateBaseCategorySubcategory(tx: Prisma.TransactionClient, bas
   return !!combo;
 }
 
+/** "यह पैसा किस काम का है?" — GENERAL (default), FUND or AMANAT. */
+function readAccountType(formData: FormData): "GENERAL" | "FUND" | "AMANAT" {
+  const v = String(formData.get("accountType") ?? "");
+  return v === "FUND" || v === "AMANAT" ? v : "GENERAL";
+}
+
 export async function createCollectionDefinitionAction(_prev: SettingsState, formData: FormData): Promise<SettingsState> {
   const user = await requireStaff();
   assertCan(user.role, "settings:write");
@@ -405,6 +411,7 @@ export async function createCollectionDefinitionAction(_prev: SettingsState, for
           memberAssignment: input.memberAssignment as any,
           dueGeneration: input.dueGeneration as any,
           settlementPolicy: input.settlementPolicy as any,
+          accountType: readAccountType(formData),
         },
       });
       await writeAudit(tx, {
@@ -508,6 +515,7 @@ export async function updateCollectionDefinitionAction(_prev: SettingsState, for
           memberAssignment: input.memberAssignment as any,
           dueGeneration: input.dueGeneration as any,
           settlementPolicy: input.settlementPolicy as any,
+          accountType: readAccountType(formData),
         },
       });
       await writeAudit(tx, {

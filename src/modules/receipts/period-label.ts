@@ -10,6 +10,8 @@ const HINDI_MONTHS = [
 ];
 
 export type ReceiptAllocation = {
+  /** Name of the one-off event the due belongs to, if any. */
+  eventName?: string | null;
   collectionDefinition: { name: string; frequency?: string | null };
   duesPeriod?: { periodStart: Date; periodEnd: Date } | null;
   collectionEvent?: {
@@ -86,6 +88,11 @@ function periodOf(a: ReceiptAllocation): { month?: MonthKey; year?: number } | n
 export function buildCategoryText(allocations: ReceiptAllocation[]): string {
   const groups = new Map<string, { months: MonthKey[]; years: number[] }>();
   for (const a of allocations) {
+    if (a.eventName) {
+      // An event's own name says it all, e.g. "तामीर फ़ंड — नई छत".
+      groups.set(a.eventName, groups.get(a.eventName) ?? { months: [], years: [] });
+      continue;
+    }
     const name = a.collectionDefinition.name;
     const g = groups.get(name) ?? { months: [], years: [] };
     groups.set(name, g);

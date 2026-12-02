@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, HandCoins, Phone, MapPin, CalendarDays, UserRound } from "lucide-react";
+import { ArrowLeft, HandCoins, Phone, MapPin, CalendarDays, UserRound, MessageCircle, CheckCircle2 } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
 import { getDictionary } from "@/i18n";
 import { prisma } from "@/lib/db";
@@ -9,7 +9,10 @@ import { formatPaise } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { Button, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, Badge } from "@/components/ui";
 import { MemberStatusBadge, PaymentStatusBadge, PeriodStatusBadge } from "@/components/status-badges";
-import { FREQUENCY_LABELS } from "@/lib/constants";
+import { getPendingDues } from "@/modules/dues/pending";
+import { whatsappReminderLink } from "@/modules/dues/reminder";
+import { buildCategoryText } from "@/modules/receipts/period-label";
+import { eventNamesForDues } from "@/modules/events/events";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +26,10 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
     where: { id, masjidId: user.masjidId! },
     include: {
       user: true,
-      plans: { include: { collectionDefinition: true }, orderBy: { createdAt: "desc" } },
       payments: { orderBy: { paymentDate: "desc" }, take: 50 },
       duesPeriods: {
         include: {
-          plan: { include: { collectionDefinition: true } },
+          collectionDefinition: { select: { name: true, frequency: true } },
           allocations: { where: { payment: { status: "SUCCESS" } }, select: { allocatedAmountPaise: true } },
         },
         orderBy: { dueDate: "asc" },
@@ -36,6 +38,20 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   });
 
   if (!member) notFound();
+
+  // What the member still owes, in plain words, plus a WhatsApp reminder.
+  const [pending] = await getPendingDues(user.masjidId!, [member.id]);
+  const masjid = await prisma.masjid.findUnique({ where: { id: user.masjidId! }, select: { name: true } });
+  const reminderLink = pending ? whatsappReminderLink(pending, masjid?.name ?? "") : null;
+
+  // Each due in plain words: "Monthly Chanda: जनवरी 2026", "Milad-un-Nabi 2027" or an event's name.
+  const eventNames = await eventNamesForDues(
+    user.masjidId!,
+    member.duesPeriods.map((p) => ({ collectionDefinitionId: p.collectionDefinitionId, periodStart: p.periodStart })),
+  );
+  const dueLabel = (p: (typeof member.duesPeriods)[number]) =>
+    eventNames.get(`${p.collectionDefinitionId}|${p.periodStart.getTime()}`) ??
+    buildCategoryText([{ collectionDefinition: p.collectionDefinition, duesPeriod: { periodStart: p.periodStart, periodEnd: p.periodEnd } }]);
 
   const outstanding = member.duesPeriods.reduce((sum, p) => {
     if (p.status === "WAIVED") return sum;
@@ -142,35 +158,42 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
         <div className="space-y-4 lg:col-span-2">
           <Card>
             <CardHeader>
-              <CardTitle>{t("plans")}</CardTitle>
-              {can(user.role, "plan:write") ? (
-                <Link href={`/plans/new?memberId=${member.id}`} className="text-[11px] font-medium text-[var(--brand)] hover:underline">
-                  + {t("plans")}
-                </Link>
-              ) : null}
+              <CardTitle>{t("navDues")}</CardTitle>
+              <span className={`num text-lg font-bold ${pending ? "text-[var(--danger)]" : "text-[var(--success)]"}`}>
+                {formatPaise(pending?.totalPaise ?? 0)}
+              </span>
             </CardHeader>
-            {member.plans.length === 0 ? (
-              <EmptyState title={t("noPlan")} />
+            {!pending ? (
+              <p className="flex items-center gap-2 px-5 pb-5 text-sm text-[var(--success)]">
+                <CheckCircle2 className="h-4 w-4" /> {t("noPendingDues")}
+              </p>
             ) : (
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {member.plans.map((plan) => {
-                  const planPeriods = member.duesPeriods.filter((p) => p.planId === plan.id);
-                  const paid = planPeriods.filter((p) => p.status === "PAID").length;
-                  return (
-                    <div key={plan.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
-                      <div>
-                        <p className="text-sm font-medium">{plan.collectionDefinition?.name ?? "—"}</p>
-                        <p className="text-[11px] text-[var(--ink-muted)]">
-                          {FREQUENCY_LABELS[plan.frequency]} · {t("dueDay")} {plan.dueDay} · {t("startDate")} {formatDate(plan.startDate)}
-                        </p>
+              <div className="px-5 pb-5">
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {pending.groups.map((g) => (
+                    <div key={g.name} className="flex items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[var(--ink)]">{g.name}</p>
+                        {g.detail ? <p className="text-xs text-[var(--ink-muted)]">{g.detail}</p> : null}
                       </div>
-                      <div className="text-end">
-                        <p className="num text-sm font-semibold">{formatPaise(plan.amountPaise)}</p>
-                        <p className="text-[11px] text-[var(--ink-muted)]">{paid}/{planPeriods.length} {t("paid").toLowerCase()}</p>
-                      </div>
+                      <span className="num shrink-0 font-semibold text-[var(--danger)]">{formatPaise(g.amountPaise)}</span>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  {can(user.role, "payment:create") ? (
+                    <Link href={`/collections/new?memberId=${member.id}`} className="flex-1">
+                      <Button className="w-full"><HandCoins className="h-4 w-4" /> {t("newPayment")}</Button>
+                    </Link>
+                  ) : null}
+                  {reminderLink ? (
+                    <a href={reminderLink} target="_blank" rel="noopener noreferrer" className="flex-1">
+                      <Button variant="secondary" className="w-full border-[#25D366] text-[#128C7E]">
+                        <MessageCircle className="h-4 w-4" /> {t("remindWhatsApp")}
+                      </Button>
+                    </a>
+                  ) : null}
+                </div>
               </div>
             )}
           </Card>
@@ -180,28 +203,28 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
             {member.duesPeriods.length === 0 ? (
               <EmptyState title={t("noData")} />
             ) : (
-              <div className="max-h-80 overflow-y-auto">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-[var(--surface-raised)]">
-                    <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">
-                      <th className="px-5 py-2 text-start font-medium">{t("periodCovered")}</th>
-                      <th className="px-3 py-2 text-start font-medium">{t("dueDate")}</th>
-                      <th className="px-3 py-2 text-end font-medium">{t("expected")}</th>
-                      <th className="px-5 py-2 text-end font-medium">{t("status")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {member.duesPeriods.map((p) => (
-                      <tr key={p.id} className="border-b border-[var(--border-subtle)] last:border-0">
-                        <td className="num px-5 py-2">{formatDate(p.periodStart)} – {formatDate(p.periodEnd)}</td>
-                        <td className="num px-3 py-2 text-[var(--ink-muted)]">{formatDate(p.dueDate)}</td>
-                        <td className="num px-3 py-2 text-end">{formatPaise(p.expectedAmountPaise)}</td>
-                        <td className="px-5 py-2 text-end"><PeriodStatusBadge status={p.status} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="max-h-96 divide-y divide-[var(--border-subtle)] overflow-y-auto">
+                {member.duesPeriods.map((p) => {
+                  const paid = p.allocations.reduce((sum, a) => sum + a.allocatedAmountPaise, 0);
+                  return (
+                    <li key={p.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[var(--ink)]">{dueLabel(p)}</p>
+                        <p className="text-[11px] text-[var(--ink-muted)]">
+                          {t("dueDate")}: <span className="num">{formatDate(p.dueDate)}</span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="num text-sm">
+                          {paid > 0 && paid < p.expectedAmountPaise ? `${formatPaise(paid)} / ` : ""}
+                          {formatPaise(p.expectedAmountPaise)}
+                        </span>
+                        <PeriodStatusBadge status={p.status} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </Card>
 

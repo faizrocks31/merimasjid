@@ -186,6 +186,11 @@ model CollectionDefinition {
   description        String?
   active             Boolean             @default(true)
   showInPaymentReceived Boolean             @default(true)
+  /// Which account the money belongs to: GENERAL (masjid's day-to-day),
+  /// FUND (masjid's own, earmarked for a purpose), AMANAT (held for others,
+  /// kept out of masjid accounts — e.g. a death fund).
+  accountType        String              @default("GENERAL")
+  expenses           Expense[]
   frequency          CollectionFrequency
   amountType         AmountType
   defaultAmountPaise Int?
@@ -227,6 +232,13 @@ model CollectionEvent {
   masjid                 Masjid                      @relation(fields: [masjidId], references: [id], onDelete: Cascade)
   assignments            CollectionEventAssignment[]
   allocations            PaymentAllocation[]
+  expenses               Expense[]
+  closedAt               DateTime?
+  /// PAYOUT (surplus handed to family/beneficiary), COVERED (masjid paid the
+  /// shortfall) or EVEN.
+  closeOutcome           String?
+  closeAmountPaise       Int?
+  closeNote              String?
 
   @@index([masjidId, collectionDefinitionId, status])
   @@index([masjidId, dueDate])
@@ -484,6 +496,12 @@ model Expense {
   approvalStatus String          @default("PENDING")
   createdAt      DateTime        @default(now())
   idempotencyKey String?
+  /// Fund / amanat collection this expense was paid from (null = general).
+  collectionDefinitionId String?
+  /// One-off event this expense belongs to.
+  collectionEventId      String?
+  collectionDefinition   CollectionDefinition? @relation(fields: [collectionDefinitionId], references: [id])
+  collectionEvent        CollectionEvent?      @relation(fields: [collectionEventId], references: [id])
   category       ExpenseCategory @relation(fields: [categoryId], references: [id])
   enteredByUser  User            @relation("ExpenseEnteredBy", fields: [enteredBy], references: [id])
   masjid         Masjid          @relation(fields: [masjidId], references: [id], onDelete: Cascade)
@@ -492,6 +510,8 @@ model Expense {
   @@unique([masjidId, idempotencyKey])
   @@index([masjidId, date])
   @@index([masjidId, approvalStatus])
+  @@index([collectionEventId])
+  @@index([collectionDefinitionId])
 }
 
 model Reversal {

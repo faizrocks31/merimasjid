@@ -147,16 +147,16 @@ export function JummaDashboardClient({
   // Expand/collapse state for correction history
   const [expandedCorrections, setExpandedCorrections] = useState<Record<string, boolean>>({});
 
-  // Update record date to default to next Friday
+  // Default the date to the latest Jumma (today if it is Friday), since the
+  // collection is recorded after the prayer. Local date, not UTC.
   useEffect(() => {
     if (!recordDate) {
-      const today = new Date();
-      const day = today.getDay();
-      const daysUntilFriday = (5 - day + 7) % 7 || 7;
-      const nextFriday = new Date(today);
-      nextFriday.setDate(today.getDate() + daysUntilFriday);
-      setRecordDate(nextFriday.toISOString().split("T")[0]);
+      const d = new Date();
+      d.setDate(d.getDate() - ((d.getDay() - 5 + 7) % 7));
+      const pad = (n: number) => String(n).padStart(2, "0");
+      setRecordDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Validate record form
@@ -434,7 +434,7 @@ export function JummaDashboardClient({
       <Card className="rounded-[var(--radius-card)] border-[var(--border-tile)] bg-[var(--surface-card)]">
         <CardHeader className="pb-3">
           <p className="text-[12px] font-manrope font-extrabold uppercase tracking-[0.08em] text-[var(--ink-muted-new)]">
-            {labels.dateRange}: {filter.fromDate ? formatDateDisplay(filter.fromDate) : "All"} — {filter.toDate ? formatDateDisplay(filter.toDate) : "All"}
+            {labels.dateRange}: {filter.fromDate ? formatDateDisplay(filter.fromDate) : labels.all} — {filter.toDate ? formatDateDisplay(filter.toDate) : labels.all}
             {filter.collectionDefinitionId && (
               <span className="ml-2 px-2 py-0.5 text-xs rounded bg-[var(--brand-soft)] text-[var(--brand-primary)]">
                 {collectionDefinitions.find(d => d.id === filter.collectionDefinitionId)?.name}

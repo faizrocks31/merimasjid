@@ -9,7 +9,12 @@ import { wizardStrings } from "./strings";
 
 export const dynamic = "force-dynamic";
 
-export default async function DueGenerationWizardPage() {
+export default async function DueGenerationWizardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ collection?: string; slot?: string }>;
+}) {
+  const sp = await searchParams;
   const user = await requireStaff();
   if (!can(user.role, "collection:write")) redirect("/dashboard");
   const { locale, t } = await getDictionary();
@@ -42,6 +47,8 @@ export default async function DueGenerationWizardPage() {
         locale={locale}
         collectionDefinitions={collectionDefinitions}
         members={members}
+        initialCategoryId={sp.collection}
+        initialSlot={sp.slot}
       />
     </>
   );

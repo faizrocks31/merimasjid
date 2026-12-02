@@ -342,7 +342,10 @@ export function CollectionForm({
     for (const period of memberDuesPeriods) {
       preview.push({
         id: period.id,
-        label: `${formatPeriodLabel(period.periodStart, period.frequency || period.category?.frequency || "MONTHLY")} (${period.categoryName})`,
+        // One-off events show their own name, e.g. "तामीर फ़ंड — नई छत".
+        label: period.name
+          ? period.name
+          : `${formatPeriodLabel(period.periodStart, period.frequency || period.category?.frequency || "MONTHLY")} (${period.categoryName})`,
         dueDate: period.dueDate,
         outstanding: period.outstandingPaise,
         allocated: 0, // Will be calculated below

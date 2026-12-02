@@ -39,6 +39,7 @@ interface CollectionDefinitionItem {
   memberAssignment: string | null;
   dueGeneration: string | null;
   settlementPolicy: string | null;
+  accountType?: string | null;
   baseCategoryName: string;
   subcategoryName: string;
   meta: string;
@@ -277,6 +278,17 @@ export function CollectionDefinitionsTab({
   const [memberAssignmentValue, setMemberAssignmentValue] = useState(isEditing ? editingDefinition?.memberAssignment : "ALL_ELIGIBLE");
   const [dueGenerationValue, setDueGenerationValue] = useState(isEditing ? editingDefinition?.dueGeneration : "ADMIN");
   const [settlementPolicyValue, setSettlementPolicyValue] = useState(isEditing ? editingDefinition?.settlementPolicy : "OLDEST_FIRST");
+  // "यह पैसा किस काम का है?" — a sensible default from the base category,
+  // which most people never need to change.
+  const [accountTypeValue, setAccountTypeValue] = useState<string | null>(isEditing ? editingDefinition?.accountType ?? "GENERAL" : null);
+  const suggestedAccountType = (() => {
+    const code = (selectedBaseCategoryCode || "").toUpperCase();
+    const name = (nameValue || "").toLowerCase();
+    if (/death|mayyat|intiqal|janaz|maut|इंतक़ाल|मय्यत/.test(name)) return "AMANAT";
+    if (code.includes("CONSTRUCTION") || code.includes("ZAKAT") || /construction|tameer|ac\b|ro\b|fund/.test(name)) return "FUND";
+    return "GENERAL";
+  })();
+  const accountType = accountTypeValue ?? suggestedAccountType;
 
   // Sync checkbox state when editing definition changes
   useEffect(() => {
@@ -284,6 +296,7 @@ export function CollectionDefinitionsTab({
       setActiveValue(editingDefinition.active);
       setShowInPaymentReceivedValue(editingDefinition.showInPaymentReceived);
       setNameValue(editingDefinition.name || "");
+      setAccountTypeValue(editingDefinition.accountType ?? "GENERAL");
     }
   }, [isEditing, editingDefinition]);
 
@@ -546,6 +559,32 @@ export function CollectionDefinitionsTab({
                 }}
               />
             </div>
+            <fieldset className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+              <legend className="px-1 text-sm font-semibold text-[var(--ink)]">{labels.accountQuestion}</legend>
+              <input type="hidden" name="accountType" value={accountType} />
+              <div className="grid gap-2 sm:grid-cols-3">
+                {([
+                  ["GENERAL", labels.accountGeneral, labels.accountGeneralHint],
+                  ["FUND", labels.accountFund, labels.accountFundHint],
+                  ["AMANAT", labels.accountAmanat, labels.accountAmanatHint],
+                ] as const).map(([value, title, hint]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setAccountTypeValue(value)}
+                    aria-pressed={accountType === value}
+                    className={`rounded-lg border-2 p-2.5 text-start transition-colors ${
+                      accountType === value
+                        ? "border-[var(--brand)] bg-[var(--brand-soft)]"
+                        : "border-[var(--border-subtle)] bg-white hover:border-[var(--brand)]"
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold text-[var(--ink)]">{title}</span>
+                    <span className="block text-[11px] text-[var(--ink-muted)]">{hint}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <Notice state={formState} saved={labels.saved} />
             <div className="flex gap-2">
               <Button type="submit" size="sm" variant={isEditing ? "primary" : "secondary"} disabled={formState?.ok === true || isPending} className="flex-1">
@@ -1041,54 +1080,20 @@ export function CollectionsTab({
   assignmentItems: AssignmentsTabProps["assignmentItems"];
   onDeleteCollectionDefinition: (item: any) => void;
 }) {
+  // One-off events now live on their own page (Collections › Events);
+  // the old Events / Assignments sub-tabs were unused and are gone.
+  void collectionEventItems;
+  void memberOptions;
+  void assignmentItems;
   return (
-    <Tabs defaultValue="categories" className="w-full">
-      <TabsList className="grid w-full grid-cols-3">
-        <TabsTrigger value="categories" className={SUB_TAB_CLASS}>
-          <Layers className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 break-words">{labels.collectionDefinitions ?? "Categories"}</span>
-        </TabsTrigger>
-        <TabsTrigger value="events" className={SUB_TAB_CLASS}>
-          <Calendar className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 break-words">{labels.collectionEvents ?? "Events"}</span>
-        </TabsTrigger>
-        <TabsTrigger value="assignments" className={SUB_TAB_CLASS}>
-          <Users className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 break-words">{labels.assignments ?? "Assignments"}</span>
-        </TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="categories" className="mt-5">
-        <CollectionDefinitionsTab
-          labels={labels}
-          items={collectionDefinitionItems}
-          baseCategories={baseCategories}
-          subcategories={subcategories}
-          baseCategorySubcategories={baseCategorySubcategories}
-          onDelete={onDeleteCollectionDefinition}
-        />
-      </TabsContent>
-
-      <TabsContent value="events" className="mt-5">
-        <EventsTab
-          labels={labels}
-          collectionEventItems={collectionEventItems}
-          memberOptions={memberOptions}
-          assignmentItems={assignmentItems}
-          collectionDefinitionItems={collectionDefinitionItems}
-        />
-      </TabsContent>
-
-      <TabsContent value="assignments" className="mt-5">
-        <AssignmentsTab
-          labels={labels}
-          collectionDefinitionItems={collectionDefinitionItems}
-          memberOptions={memberOptions}
-          collectionEventItems={collectionEventItems}
-          assignmentItems={assignmentItems}
-        />
-      </TabsContent>
-    </Tabs>
+    <CollectionDefinitionsTab
+      labels={labels}
+      items={collectionDefinitionItems}
+      baseCategories={baseCategories}
+      subcategories={subcategories}
+      baseCategorySubcategories={baseCategorySubcategories}
+      onDelete={onDeleteCollectionDefinition}
+    />
   );
 }
 

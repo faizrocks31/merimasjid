@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { PageHeader } from "@/components/ui";
 import { CollectionForm } from "./collection-form";
+import { eventNamesForDues } from "@/modules/events/events";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +104,12 @@ export default async function NewCollectionPage({
     };
   });
 
+  // Dues of one-off events are labelled with the event's name.
+  const eventNames = await eventNamesForDues(
+    user.masjidId!,
+    duesPeriods.map((p) => ({ collectionDefinitionId: p.collectionDefinitionId, periodStart: p.periodStart })),
+  );
+
   // Transform dues periods for backward compatibility
   const periodOptions = duesPeriods
     .map((p) => {
@@ -116,6 +123,7 @@ export default async function NewCollectionPage({
       return {
         id: p.id,
         type: "duesPeriod" as const,
+        name: eventNames.get(`${p.collectionDefinitionId}|${p.periodStart.getTime()}`),
         memberId: p.memberId,
         planId: p.planId ?? "",
         categoryId: resolvedCategoryId,
