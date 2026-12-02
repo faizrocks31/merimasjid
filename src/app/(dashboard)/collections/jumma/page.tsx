@@ -29,12 +29,12 @@ export default async function JummaPage({
   });
   if (!masjid) redirect("/dashboard");
 
-  // Fetch Jumma collection definitions (JUMMA subcategory)
+  // Fetch Jumma collection definitions (JUMMA is a base category, not a subcategory)
   const collectionDefinitions = await prisma.collectionDefinition.findMany({
     where: {
       masjidId: user.masjidId!,
       active: true,
-      subcategory: { code: "JUMMA" },
+      baseCategory: { code: "JUMMA" },
     },
     select: {
       id: true,
