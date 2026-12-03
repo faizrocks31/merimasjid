@@ -9,6 +9,7 @@ import { AutoPrint } from "./auto-print";
 import { requireReceipt } from "@/modules/receipts/load";
 import { buildReceiptView } from "@/modules/receipts/view";
 import { whatsappPhone } from "@/modules/dues/reminder";
+import { buildWhatsappText } from "@/modules/receipts/whatsapp-text";
 
 export const dynamic = "force-dynamic";
 
@@ -121,23 +122,4 @@ export default async function ReceiptPage({
       ) : null}
     </>
   );
-}
-
-function buildWhatsappText(view: ReturnType<typeof buildReceiptView>): string {
-  const signature = [view.masjid.name, view.masjid.phone].filter(Boolean).join(", ");
-  return [
-    `अस्सलामु अलैकुम ${view.donorName},`,
-    "",
-    `${view.masjid.name} की तरफ़ से आपका शुक्रिया।`,
-    `रसीद नंबर: ${view.receiptNo}`,
-    `रक़म: ${view.amountText}`,
-    `तारीख़: ${view.paymentDate}`,
-    view.categoryText !== "—" ? `मद: ${view.categoryText}` : null,
-    "",
-    "रसीद की PDF साथ में भेजी गई है।",
-    "जज़ाकल्लाह ख़ैर 🤲",
-    signature,
-  ]
-    .filter((line) => line !== null)
-    .join("\n");
 }

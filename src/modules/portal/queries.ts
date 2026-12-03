@@ -43,6 +43,7 @@ export async function portalSummary(memberId: string, masjidId: string) {
       where: { memberId, masjidId },
       include: {
         plan: { include: { collectionDefinition: { select: { name: true } } } },
+        collectionDefinition: { select: { name: true } },
         allocations: { where: { payment: { status: "SUCCESS" } }, select: { allocatedAmountPaise: true } },
       },
       orderBy: { dueDate: "asc" },

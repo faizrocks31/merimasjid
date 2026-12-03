@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { parseHijriSettings } from "@/lib/hijri";
 import { can } from "@/lib/permissions";
 import { getDictionary } from "@/i18n";
 import { SettingsPageClient } from "./settings-client";
@@ -13,7 +14,7 @@ const SETTINGS_TAB_KEYS = [
   "contributionCategories",
   "expenseCategories",
   "notifications",
-  "staff",
+  "hijri",
   "prayerTimes",
 ] as const;
 
@@ -22,7 +23,7 @@ export default async function SettingsPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
   const user = await requireStaff();
   if (!can(user.role, "settings:write")) redirect("/dashboard");
   const masjidId = user.masjidId!;
@@ -66,6 +67,7 @@ export default async function SettingsPage({
         ishaTime: true,
         jummahTime: true,
         prayerTimesUpdatedAt: true,
+        hijriSettings: true,
       }
     }),
     prisma.expenseCategory.findMany({ where: { masjidId }, orderBy: { name: "asc" } }),
@@ -464,6 +466,8 @@ export default async function SettingsPage({
     <SettingsPageClient
       labels={labels}
       initialTab={initialTab}
+      hijriSettings={parseHijriSettings(masjid.hijriSettings)}
+      locale={locale}
       masjid={masjid}
       collectionEventItems={collectionEventItems}
       memberOptions={memberOptions}

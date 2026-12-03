@@ -11,6 +11,9 @@ import { nextReceiptNumber } from "@/lib/receipts/numbering";
 import { recomputePeriodStatus, recomputeAssignmentStatus, recomputeEventStatus, sumEventAllocationsForMember } from "@/lib/dues";
 import { writeAudit } from "@/modules/audit/write";
 import { notifyPaymentReceived } from "@/lib/notifications";
+import { loadReceipt } from "@/modules/receipts/load";
+import { buildReceiptView } from "@/modules/receipts/view";
+import { buildPaymentNotificationText } from "@/modules/receipts/whatsapp-text";
 
 export type PaymentResult =
   | { ok: true; paymentId: string; receiptNo: string; duplicate?: boolean }
@@ -753,14 +756,14 @@ export async function createPaymentAction(formData: FormData): Promise<PaymentRe
     if ("error" in result) return { ok: false, error: String(result.error) };
 
     if (result.member) {
-      for (const allocation of result.allocations) {
+      // One message per receipt, identical to the receipt's WhatsApp text.
+      const receipt = await loadReceipt(result.paymentId);
+      if (receipt) {
+        const view = buildReceiptView(receipt, { duplicate: false, footerText: "", taxNote: "" });
         await notifyPaymentReceived({
           masjidId: user.masjidId!,
           memberId: result.member!.id,
-          amount: allocation.allocatedAmountPaise,
-          receiptNo: result.receiptNo,
-          category: definition.name,
-          date: paymentDate,
+          message: buildPaymentNotificationText(view),
         });
       }
     }

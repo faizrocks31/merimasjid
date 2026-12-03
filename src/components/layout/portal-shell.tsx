@@ -24,19 +24,20 @@ export function PortalShell({
   return (
     <div className="min-h-screen bg-[var(--surface)]">
       <header className="no-print sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--surface-raised)]">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4 lg:px-6">
-          <Link href="/portal" className="flex min-w-0 items-center gap-2">
+        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
+          <Link href="/portal" className="flex min-w-0 flex-1 items-center gap-2">
             <Logo size="sm" />
-            <span className="truncate text-sm font-semibold">{user.masjid?.name ?? t("appName")}</span>
+            <span className="min-w-0 truncate text-sm font-semibold">{user.masjid?.name ?? t("appName")}</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <LocaleSwitcher current={locale} label={t("language")} compact />
             <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} />
           </div>
         </div>
         <PortalNav
           labels={{
-            overview: t("memberPortal"),
+            overview: t("portalHome"),
+            qibla: t("portalQibla"),
             dues: t("dues"),
             receipts: t("myReceipts"),
             notifications: t("portalNotifications"),
@@ -44,7 +45,7 @@ export function PortalShell({
           }}
         />
       </header>
-      <main className="mx-auto max-w-4xl px-4 pb-16 pt-6 lg:px-6 print:m-0 print:max-w-none print:p-0">{children}</main>
+      <main className="mx-auto max-w-4xl px-4 pb-28 pt-4 lg:pb-16 lg:pt-6 lg:px-6 print:m-0 print:max-w-none print:p-0">{children}</main>
     </div>
   );
 }

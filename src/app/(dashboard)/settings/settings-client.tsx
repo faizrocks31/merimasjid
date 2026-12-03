@@ -10,9 +10,10 @@ import {
   NotificationSettingsForm,
   PrayerTimesForm,
 } from "./settings-forms";
-import { StaffList } from "../staff/staff-list";
+import { HijriSettingsForm } from "./hijri-settings-form";
+import type { HijriLocale, HijriSettings } from "@/lib/hijri";
 import { CollectionsTab } from "./collections-tab";
-import { Building2, CreditCard, Bell, UserCheck, Clock, Layers, Calendar, Users } from "lucide-react";
+import { Building2, CreditCard, Bell, Moon, Clock, Layers, Calendar, Users } from "lucide-react";
 import { deleteExpenseCategoryAction, deleteCollectionDefinitionAction } from "@/modules/settings/actions";
 
 const SETTINGS_TABS = [
@@ -20,7 +21,7 @@ const SETTINGS_TABS = [
   { key: "collections", label: "Collections", icon: Layers, tooltip: "Collections" },
   { key: "expenseCategories", label: "Expense Categories", icon: CreditCard, tooltip: "Expense Categories" },
   { key: "notifications", label: "Notifications", icon: Bell, tooltip: "Notifications" },
-  { key: "staff", label: "Staff", icon: UserCheck, tooltip: "Staff" },
+  { key: "hijri", label: "Hijri Calendar", icon: Moon, tooltip: "Hijri Calendar / हिजरी कैलेंडर" },
   { key: "prayerTimes", label: "Namaz Times", icon: Clock, tooltip: "Prayer Times" },
 ] as const;
 
@@ -89,6 +90,8 @@ interface SubcategoryItem {
 interface SettingsPageClientProps {
   labels: Record<string, string>;
   initialTab: string;
+  hijriSettings: HijriSettings;
+  locale: HijriLocale;
   masjid: {
     name: string;
     address: string | null;
@@ -144,6 +147,8 @@ interface SettingsPageClientProps {
 export function SettingsPageClient({
   labels,
   initialTab,
+  hijriSettings,
+  locale,
   masjid,
   collectionEventItems,
   memberOptions,
@@ -153,9 +158,6 @@ export function SettingsPageClient({
   baseCategories,
   subcategories,
   baseCategorySubcategories,
-  staffMembers,
-  staffLabels,
-  roleLabels,
   notificationSettings,
   botUsername,
 }: SettingsPageClientProps) {
@@ -300,14 +302,10 @@ export function SettingsPageClient({
           </Card>
         </TabsContent>
 
-        <TabsContent value="staff" className="mt-5">
+        <TabsContent value="hijri" className="mt-5">
           <Card>
-            <CardHeader><CardTitle>{labels.staff}</CardTitle></CardHeader>
-            <StaffList
-              members={staffMembers}
-              labels={staffLabels}
-              roleLabels={roleLabels}
-            />
+            <CardHeader><CardTitle>{locale === "ur" ? "ہجری کیلنڈر" : locale === "hi" ? "हिजरी कैलेंडर" : "Hijri Calendar"}</CardTitle></CardHeader>
+            <HijriSettingsForm initial={hijriSettings} locale={locale} />
           </Card>
         </TabsContent>
       </Tabs>

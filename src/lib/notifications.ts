@@ -292,16 +292,14 @@ export async function sendNotification(payload: NotificationPayload): Promise<No
 export async function notifyPaymentReceived(payload: {
   masjidId: string;
   memberId: string;
-  amount: number;
-  receiptNo: string;
-  category: string;
-  date: Date;
+  /** The same Hindi text the receipt's WhatsApp button sends. */
+  message: string;
 }) {
   return sendNotification({
     masjidId: payload.masjidId,
     memberId: payload.memberId,
-    title: "💰 Payment Received",
-    body: `Thank you for your contribution of ₹${(payload.amount / 100).toFixed(2)} towards <b>${payload.category}</b>.\nReceipt: <code>${payload.receiptNo}</code>\nDate: ${payload.date.toLocaleDateString("en-IN")}`,
+    title: "💰 भुगतान प्राप्त हुआ",
+    body: payload.message,
     template: "payment_received",
   });
 }

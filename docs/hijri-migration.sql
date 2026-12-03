@@ -1,0 +1,1 @@
+ALTER TABLE "Masjid" ADD COLUMN IF NOT EXISTS "hijriSettings" JSONB;

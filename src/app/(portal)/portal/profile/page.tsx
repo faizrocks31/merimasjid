@@ -1,7 +1,7 @@
-import { Phone, MapPin, UserRound, CalendarDays, Mail, Bell, Settings } from "lucide-react";
+import { Phone, MapPin, CalendarDays, Mail, Bell, Settings } from "lucide-react";
 import { getDictionary } from "@/i18n";
 import { formatDate } from "@/lib/dates";
-import { Badge, Card, CardBody, CardHeader, CardTitle, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, CardTitle } from "@/components/ui";
 import { MemberStatusBadge } from "@/components/status-badges";
 import { requirePortalMember } from "@/modules/portal/queries";
 import { prisma } from "@/lib/db";
@@ -36,6 +36,14 @@ export default async function PortalProfilePage() {
     quietHours: t("quietHours"),
     quietHoursStart: t("quietHoursStart"),
     quietHoursEnd: t("quietHoursEnd"),
+    selectTime: t("selectTime"),
+    hour: t("hour"),
+    minute: t("minute"),
+    am: t("am"),
+    pm: t("pm"),
+    done: t("done"),
+    cancelPicker: t("cancelPicker"),
+    saveTime: t("saveTime"),
     quietHoursHint: t("quietHoursHint"),
     timezone: t("timezone"),
     savePreferences: t("savePreferences"),
@@ -44,8 +52,8 @@ export default async function PortalProfilePage() {
     notificationsEnabled: t("notificationsEnabled"),
     notificationsDisabled: t("notificationsDisabled"),
     inAppNotificationsDesc: t("inAppNotificationsDesc"),
-    emailNotificationsDesc: t("emailNotificationsDesc"),
-    botNotConfigured: t("botNotConfigured"),
+    emailNotificationsDesc: t("portalEmailDesc"),
+    botNotConfigured: t("portalChannelSoon"),
     telegramLinked: t("telegramLinked"),
     telegramNotLinked: t("telegramNotLinked"),
     linkTelegramHint: t("linkTelegramHint"),
@@ -53,22 +61,33 @@ export default async function PortalProfilePage() {
 
   return (
     <>
-      <PageHeader title={t("profile")} description={member.memberNo} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("memberProfile")}</CardTitle>
-          <MemberStatusBadge status={member.status} />
-        </CardHeader>
-        <CardBody className="grid gap-4 sm:grid-cols-2">
-          <Item icon={<UserRound className="h-4 w-4" />} label={t("name")} value={member.fullName} />
-          <Item icon={<UserRound className="h-4 w-4" />} label={t("memberNo")} value={member.memberNo} mono />
-          <Item icon={<Phone className="h-4 w-4" />} label={t("phone")} value={member.phone ?? "—"} mono />
-          <Item icon={<Mail className="h-4 w-4" />} label={t("email")} value={user.email} />
-          <Item icon={<CalendarDays className="h-4 w-4" />} label={t("startDate")} value={formatDate(member.joinDate)} mono />
-          <Item icon={<MapPin className="h-4 w-4" />} label={t("address")} value={member.address ?? "—"} />
-        </CardBody>
-      </Card>
+      {/* Profile card: brand header with initials, then coloured detail tiles */}
+      <section className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] shadow-sm">
+        <div className="relative bg-[var(--brand)] px-4 pb-14 pt-5 text-white">
+          <div className="pointer-events-none absolute -end-8 -top-8 h-32 w-32 rounded-full bg-white/10" />
+          <p className="text-sm text-white/80">{t("memberProfile")}</p>
+        </div>
+        <div className="relative -mt-11 px-4 pb-4">
+          <div className="flex flex-col gap-2">
+            <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-3xl font-bold text-white shadow-lg ring-4 ring-[var(--surface-raised)]">
+              {member.fullName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xl font-bold leading-tight text-[var(--ink)]">{member.fullName}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="num rounded-full bg-[var(--brand-soft)] px-2.5 py-0.5 text-sm font-semibold text-[var(--brand-deep)]">{member.memberNo}</span>
+                <MemberStatusBadge status={member.status} />
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <Item tile="bg-emerald-50 text-emerald-700" icon={<Phone className="h-5 w-5" />} label={t("phone")} value={member.phone ?? "—"} mono />
+            <Item tile="bg-sky-50 text-sky-700" icon={<Mail className="h-5 w-5" />} label={t("email")} value={user.email} />
+            <Item tile="bg-indigo-50 text-indigo-600" icon={<CalendarDays className="h-5 w-5" />} label={t("startDate")} value={formatDate(member.joinDate)} mono />
+            <Item tile="bg-rose-50 text-rose-600" icon={<MapPin className="h-5 w-5" />} label={t("address")} value={member.address ?? "—"} />
+          </div>
+        </div>
+      </section>
 
       <Card className="mt-4">
         <CardHeader>
@@ -111,13 +130,13 @@ export default async function PortalProfilePage() {
   );
 }
 
-function Item({ icon, label, value, mono }: { icon: React.ReactNode; label: string; value: string; mono?: boolean }) {
+function Item({ icon, label, value, mono, tile }: { icon: React.ReactNode; label: string; value: string; mono?: boolean; tile: string }) {
   return (
-    <div className="flex items-start gap-2.5">
-      <span className="mt-0.5 shrink-0 text-[var(--ink-muted)]">{icon}</span>
-      <div className="min-w-0">
-        <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">{label}</p>
-        <p className={`whitespace-pre-line ${mono ? "num" : ""}`}>{value}</p>
+    <div className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-white px-3 py-2.5">
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tile}`}>{icon}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] text-[var(--ink-muted)]">{label}</p>
+        <p className={`[overflow-wrap:anywhere] whitespace-pre-line text-[15px] font-semibold text-[var(--ink)] ${mono ? "num" : ""}`}>{value}</p>
       </div>
     </div>
   );
