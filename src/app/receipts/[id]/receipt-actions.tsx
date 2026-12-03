@@ -98,7 +98,8 @@ export function ReceiptActions({
       a.remove();
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
 
-      const waUrl = `https://wa.me/?text=${encodeURIComponent(whatsappText)}`;
+      // Desktop: open the member's own chat when the number is known.
+      const waUrl = `https://wa.me/${memberPhone ?? ""}?text=${encodeURIComponent(whatsappText)}`;
       if (waWindow) waWindow.location.href = waUrl;
       else window.open(waUrl, "_blank", "noopener,noreferrer");
       setNote(labels.shareAttachNote);
@@ -141,22 +142,14 @@ export function ReceiptActions({
   }
 
   /**
-   * Opens the member's own WhatsApp chat (like the dues reminder on the
-   * dashboard) with the receipt message, and saves the PDF so it can be
-   * attached with 📎 — wa.me links cannot carry files.
+   * Opens the member's own chat on their current number with the message only.
+   * wa.me links cannot carry files, so this is the "text only" shortcut; the
+   * main button sends the PDF.
    */
-  function sendToMember() {
+  function openMemberChat() {
     if (!memberPhone) return;
     setNote(null);
-    const suffix = isDuplicateCopy ? "?duplicate=1" : "";
-    const a = document.createElement("a");
-    a.href = `/api/receipts/${paymentId}/pdf${suffix}`;
-    a.download = `receipt-${receiptNo}${isDuplicateCopy ? "-duplicate" : ""}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
     window.open(`https://wa.me/${memberPhone}?text=${encodeURIComponent(whatsappText)}`, "_blank", "noopener,noreferrer");
-    setNote(labels.shareAttachNote);
   }
 
   function downloadPdf() {
@@ -173,20 +166,30 @@ export function ReceiptActions({
       <Button type="button" size="sm" variant="secondary" onClick={downloadPdf}>
         <Download className="h-4 w-4" /> {labels.downloadPdf}
       </Button>
-      {/* One WhatsApp button. A registered member's chat opens on their current
-          number (wa.me cannot carry the file, so the PDF is saved for 📎).
-          Walk-in donors: the phone's share sheet with the PDF attached. */}
+      {/* WhatsApp, two buttons (WhatsApp cannot open a chat by number AND
+          attach a file in one step):
+          yellow = message straight to the member's own number,
+          green  = the PDF through the phone's share sheet. */}
+      {memberPhone ? (
+        <Button
+          type="button"
+          size="sm"
+          onClick={openMemberChat}
+          title={`+${memberPhone}`}
+          className="border-[#e0a106] bg-[#f5b800] text-[#3d2c00] hover:bg-[#e0a106]"
+        >
+          <MessageCircle className="h-4 w-4" /> {labels.sendMessageWhatsApp}
+        </Button>
+      ) : null}
       <Button
         type="button"
         size="sm"
-        onClick={memberPhone ? sendToMember : share}
+        onClick={share}
         disabled={sharing}
         className="border-[#25D366] bg-[#25D366] text-white hover:bg-[#1ebe5a]"
-        title={memberPhone ? `+${memberPhone}` : undefined}
       >
-        {memberPhone ? <MessageCircle className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-        {sharing ? labels.sharePreparing : labels.shareWhatsApp}
-        {memberPhone ? <span className="num text-xs opacity-90">+{memberPhone.slice(0, -10)} {memberPhone.slice(-10)}</span> : null}
+        <Share2 className="h-4 w-4" />
+        {sharing ? labels.sharePreparing : labels.sendPdfWhatsApp}
       </Button>
       {canReprint ? (
         <Button

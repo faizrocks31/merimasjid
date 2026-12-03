@@ -345,7 +345,7 @@ export function CollectionForm({
         // One-off events show their own name, e.g. "तामीर फ़ंड — नई छत".
         label: period.name
           ? period.name
-          : `${formatPeriodLabel(period.periodStart, period.frequency || period.category?.frequency || "MONTHLY")} (${period.categoryName})`,
+          : `${formatPeriodLabel(period.periodStart, period.frequency || period.category?.frequency || "MONTHLY", "hi-IN")} (${period.categoryName})`,
         dueDate: period.dueDate,
         outstanding: period.outstandingPaise,
         allocated: 0, // Will be calculated below
@@ -416,6 +416,125 @@ export function CollectionForm({
   // Quick amount selection
   const handleQuickAmount = (paise: number) => {
     setAmount(formatPaisePlain(paise));
+  };
+
+  // Oldest-first preview: green = paid in full, amber = partly paid, faded = untouched.
+  const renderFifoPanel = () => {
+              const fill = (tpl: string, v: Record<string, string | number>) => tpl.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
+              // The purpose is already chosen above, so "March 2026 (Monthly Chanda)" reads as "March 2026".
+              const suffix = ` (${selectedCategory?.name ?? ""})`;
+              const short = (label: string) => (label.endsWith(suffix) ? label.slice(0, -suffix.length) : label);
+              const full = fifoPreview.filter((i) => i.allocated > 0 && i.remaining === 0);
+              const partial = fifoPreview.find((i) => i.allocated > 0 && i.remaining > 0);
+              const untouched = fifoPreview.filter((i) => i.allocated === 0);
+              // Amounts that clear the dues up to each one (the last is "all dues").
+              let running = 0;
+              const upTo = fifoPreview.map((i) => ({ item: i, total: (running += i.outstanding) }));
+              const quick = upTo.length <= 4 ? upTo : [...upTo.slice(0, 3), upTo[upTo.length - 1]];
+              return (
+              <div className="space-y-3">
+                <p className="text-[13px] font-bold text-[var(--ink-primary)]">
+                  {amountPaise > 0 ? fill(labels.fifoTitle, { amount: formatPaise(amountPaise) }) : labels.fifoTitleEmpty}
+                </p>
+                <div className="rounded-xl border border-[var(--border-tile)] bg-[var(--surface-field)] p-3 space-y-3">
+                  {amountPaise > 0 ? (
+                    <div className="rounded-lg bg-[#e7f6ee] px-3 py-2 text-[13px] leading-relaxed text-[#0f5132]">
+                      {full.length > 0 ? (
+                        <p>✅ {fill(labels.fifoSumFull, { label: full.map((i) => short(i.label)).join(", ") })}</p>
+                      ) : null}
+                      {partial ? (
+                        <p className="text-[#8a5a00]">◐ {fill(labels.fifoSumPartial, { label: short(partial.label), paid: formatPaise(partial.allocated), left: formatPaise(partial.remaining) })}</p>
+                      ) : null}
+                      {untouched.length > 0 ? (
+                        <p className="text-[var(--ink-muted-new)]">○ {fill(labels.fifoSumRest, { count: untouched.length })}</p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="text-[12px] text-[var(--ink-muted-new)]">{labels.fifoEnterAmount}</p>
+                  )}
+
+                  {/* One tap: the exact amount that clears the dues up to that one */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {quick.map(({ item, total }, i) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleQuickAmount(total)}
+                        className={cn(
+                          "min-h-9 rounded-full border px-3 text-[12px] font-semibold",
+                          amountPaise === total ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white" : "border-[#cfe6da] bg-[var(--surface-card)] text-[var(--brand-primary)]",
+                        )}
+                      >
+                        {i === quick.length - 1 && upTo.length > 1 ? labels.fifoAllDues : fill(labels.fifoUntil, { label: short(item.label) })} {formatPaise(total)}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2">
+                    {fifoPreview.map((item) => {
+                      const state = item.allocated === 0 ? "none" : item.remaining === 0 ? "full" : "partial";
+                      const pct = item.outstanding > 0 ? Math.round((item.allocated / item.outstanding) * 100) : 0;
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            "rounded-lg border border-s-4 p-2.5 transition-colors",
+                            state === "full" && "border-[#2f9e5b] border-s-[#2f9e5b] bg-[#f1faf4]",
+                            state === "partial" && "border-[#e0a106] border-s-[#e0a106] bg-[#fff9e8]",
+                            state === "none" && "border-[var(--border-tile)] bg-[var(--surface-card)] opacity-60",
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="min-w-0 text-sm font-semibold text-[var(--ink-primary)]">{short(item.label)}</p>
+                            <span
+                              className={cn(
+                                "num shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                                state === "full" && "bg-[#2f9e5b] text-white",
+                                state === "partial" && "bg-[#e0a106] text-white",
+                                state === "none" && "bg-[var(--surface-field)] text-[var(--ink-muted-new)]",
+                              )}
+                            >
+                              {state === "full"
+                                ? `✓ ${labels.fifoFull} · ${formatPaise(item.allocated)}`
+                                : state === "partial"
+                                  ? `${labels.fifoPartial} · ${formatPaise(item.allocated)} / ${formatPaise(item.outstanding)}`
+                                  : `${labels.fifoNone} ${formatPaise(item.outstanding)}`}
+                            </span>
+                          </div>
+                          <p className="num mt-0.5 text-[11px] text-[var(--ink-muted-new)]">
+                            {state === "none"
+                              ? labels.fifoNothing
+                              : fill(labels.fifoWas, { from: formatPaise(item.outstanding), to: formatPaise(item.remaining) })}
+                          </p>
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#eceee8]">
+                            <div
+                              className={cn("h-full rounded-full", state === "full" ? "bg-[#2f9e5b]" : "bg-[#e0a106]")}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-1 border-t border-dashed border-[var(--border-tile)] pt-2 text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--ink-muted-new)]">{labels.fifoTotalNow}</span>
+                      <span className="num font-semibold text-[var(--ink-primary)]">{formatPaise(totalOutstanding)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--ink-muted-new)]">{labels.fifoAfter}</span>
+                      <span className="num font-bold text-[var(--danger)]">{formatPaise(totalOutstanding - totalAllocatedPreview)}</span>
+                    </div>
+                  </div>
+                  {remainingAfterFIFO > 0 && (
+                    <p role="alert" className="rounded-lg border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[12px] font-semibold text-[var(--danger)]">
+                      ⚠ {fill(labels.fifoExcess, { amount: formatPaise(remainingAfterFIFO) })}
+                    </p>
+                  )}
+                </div>
+              </div>
+              );
   };
 
   // Amount words for receipt preview
@@ -729,51 +848,9 @@ export function CollectionForm({
               </div>
             )}
 
-            {/* FIFO ALLOCATION PREVIEW (for member payments in FIFO categories) */}
-            {memberId && selectedCategory && selectedCategory.settlementPolicy === "OLDEST_FIRST" && fifoPreview.length > 0 && (
-              <div className="space-y-3">
-                <p className="text-[12px] font-manrope font-extrabold uppercase tracking-[0.08em] text-[var(--ink-muted-new)]">
-                  {labels.purpose} - FIFO Allocation Preview (Informational)
-                </p>
-                <div className="rounded-lg border border-[var(--border-tile)] bg-[var(--surface-field)] p-3">
-                  <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted-new)] mb-2">
-                    <Info className="h-3.5 w-3.5 shrink-0" />
-                    <span>Allocations are calculated automatically (oldest dues first). This preview is informational only.</span>
-                  </div>
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
-                    {fifoPreview.map((item, index) => (
-                      <div key={item.id} className="flex items-center justify-between text-sm p-2 rounded bg-[var(--surface-card)]">
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium truncate">{item.label}</p>
-                          <p className="text-[11px] text-[var(--ink-muted-new)]">
-                            Due: {formatDate(item.dueDate)} · Outstanding: {formatPaise(item.outstanding)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-3 text-right ml-4">
-                          <div className="text-[var(--brand-primary)] font-medium">{formatPaise(item.allocated)}</div>
-                          <ArrowRight className="h-4 w-4 text-[var(--ink-muted-new)]" />
-                          <div className="text-[var(--ink-muted-new)]">{formatPaise(item.remaining)}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex items-center justify-between border-t border-[var(--border-tile)] pt-2 mt-2 text-sm">
-                    <span className="text-[var(--ink-muted-new)]">Total Outstanding</span>
-                    <span className="font-semibold text-[var(--ink-primary)]">{formatPaise(totalOutstanding)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-[var(--ink-muted-new)]">Will Be Allocated</span>
-                    <span className="font-semibold text-[var(--brand-primary)]">{formatPaise(totalAllocatedPreview)}</span>
-                  </div>
-                  {remainingAfterFIFO > 0 && (
-                    <div className="flex items-center justify-between border-t border-[var(--danger-soft)] pt-2 mt-2 text-sm text-[var(--danger)]">
-                      <span>Excess (Cannot Allocate)</span>
-                      <span className="font-semibold">{formatPaise(remainingAfterFIFO)}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            {/* FIFO ALLOCATION PREVIEW: which dues this amount pays, oldest first.
+                Green = paid in full, amber = partly paid, faded = untouched. */}
+            {memberId && selectedCategory && selectedCategory.settlementPolicy === "OLDEST_FIRST" && fifoPreview.length > 0 && renderFifoPanel()}
 
             {/* ANY_PENDING_PERIOD: period selection checkboxes */}
             {memberId && selectedCategory && selectedCategory.settlementPolicy === "ANY_PENDING_PERIOD" && availableDuesPeriodsForCategory.length > 0 && (
@@ -988,34 +1065,27 @@ export function CollectionForm({
         // Sits just above the fixed bottom menu (about 81px tall plus the
         // phone's safe area) so the Confirm button is never hidden behind it.
         <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 border-t border-[var(--border-tile)] bg-[var(--surface-card)]/95 backdrop-blur lg:hidden">
-          <div className="px-4 py-3 space-y-3">
-            {/* Compact summary */}
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-[var(--ink-muted-new)]">{labels.total}</span>
-              <span className="num font-semibold text-[var(--ink-primary)]">{formatPaise(amountPaise)}</span>
+          {/* One slim row: total + details link on the left, confirm on the right,
+              so small phones keep room for the form above. */}
+          <div className="flex items-center gap-3 px-4 py-2.5">
+            <div className="flex min-w-0 flex-1 flex-col items-start">
+              <p className="num text-lg font-bold leading-tight text-[var(--ink-primary)]">
+                {labels.total} {formatPaise(amountPaise)}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowDetailsSheet(true)}
+                className="inline-flex min-h-7 items-center gap-1 text-[12px] font-semibold text-[var(--brand-primary)]"
+              >
+                {labels.details} <ChevronUp className="h-3.5 w-3.5" />
+              </button>
             </div>
-
-            {/* Details button */}
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full justify-between"
-              onClick={() => setShowDetailsSheet(true)}
-            >
-              <span>{labels.details}</span>
-              <ChevronUp className="h-4 w-4" />
-            </Button>
-
-            {/* Confirm button */}
-            <PillButton type="submit" loading={isSubmitting} disabled={!isFormValid || isSubmitting}>
-              <HandCoins className="h-4 w-4" />
-              {labels.confirmPayment}
-            </PillButton>
-
-            <p className="flex items-center justify-center gap-1.5 text-[10px] text-[var(--ink-muted-new)]">
-              <Check className="mt-0.5 h-3 w-3 shrink-0" />
-              {labels.idempotencyNote}
-            </p>
+            <div className="shrink-0">
+              <PillButton type="submit" loading={isSubmitting} disabled={!isFormValid || isSubmitting} className="h-12 w-auto px-5 text-[15px]">
+                <Check className="h-4 w-4" />
+                {labels.confirmShort}
+              </PillButton>
+            </div>
           </div>
         </div>
       )}
@@ -1092,42 +1162,7 @@ export function CollectionForm({
           )}
 
           {/* FIFO Preview in Sheet */}
-          {memberId && selectedCategory && selectedCategory.settlementPolicy === "OLDEST_FIRST" && fifoPreview.length > 0 && (
-            <div className="space-y-3">
-              <h3 className="font-manrope font-semibold text-[var(--ink-primary)]">FIFO Allocation Preview</h3>
-              <div className="rounded-lg border border-[var(--border-tile)] bg-[var(--surface-field)] p-3 text-sm">
-                <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted-new)] mb-2">
-                  <Info className="h-3.5 w-3.5 shrink-0" />
-                  <span>Automatic oldest-first allocation. Informational only.</span>
-                </div>
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {fifoPreview.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between p-2 rounded bg-[var(--surface-card)]">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium truncate">{item.label}</p>
-                        <p className="text-[11px] text-[var(--ink-muted-new)]">
-                          Due: {formatDate(item.dueDate)} · Outstanding: {formatPaise(item.outstanding)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3 text-right ml-4">
-                        <div className="text-[var(--brand-primary)] font-medium">{formatPaise(item.allocated)}</div>
-                        <ArrowRight className="h-4 w-4 text-[var(--ink-muted-new)]" />
-                        <div className="text-[var(--ink-muted-new)]">{formatPaise(item.remaining)}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between border-t border-[var(--border-tile)] pt-2 mt-2 text-sm">
-                  <span className="text-[var(--ink-muted-new)]">Total Outstanding</span>
-                  <span className="font-semibold text-[var(--ink-primary)]">{formatPaise(totalOutstanding)}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-[var(--ink-muted-new)]">Will Be Allocated</span>
-                  <span className="font-semibold text-[var(--brand-primary)]">{formatPaise(totalAllocatedPreview)}</span>
-                </div>
-              </div>
-            </div>
-          )}
+          {memberId && selectedCategory && selectedCategory.settlementPolicy === "OLDEST_FIRST" && fifoPreview.length > 0 && renderFifoPanel()}
 
           {/* ANY_PENDING_PERIOD: period selection in sheet */}
           {memberId && selectedCategory && selectedCategory.settlementPolicy === "ANY_PENDING_PERIOD" && availableDuesPeriodsForCategory.length > 0 && (

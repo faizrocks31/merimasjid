@@ -64,6 +64,8 @@ export default async function ReceiptPage({
             shareAttachNote: t("shareAttachNote"),
             shareReady: t("shareReady"),
             shareTextCopied: t("shareTextCopied"),
+            sendPdfWhatsApp: t("sendPdfWhatsApp"),
+            sendMessageWhatsApp: t("sendMessageWhatsApp"),
             errorGeneric: t("errorGeneric"),
             reprint: t("reprint"),
             duplicate: t("duplicate"),
