@@ -168,7 +168,7 @@ export const ur: Dictionary = {
   expenseDecisionUnclear: "پتہ نہیں چلا کہ منظور کرنا ہے یا نامنظور۔ دوبارہ کوشش کریں۔",
   expenseNotFound: "خرچ نہیں ملا۔",
   expenseAlreadyReviewed: "یہ خرچ پہلے ہی منظور یا نامنظور ہو چکا ہے۔",
-  expenseOwnReviewBlocked: "یہ خرچ آپ نے خود لکھا ہے، اس لیے کوئی دوسرا ایڈمن اسے منظور یا نامنظور کرے گا۔ (یہ اصول خرچ کے صفحے پر بدلا جا سکتا ہے۔)",
+  expenseOwnReviewBlocked: "یہ خرچ آپ نے خود لکھا ہے، اس لیے کوئی دوسرا ایڈمن اسے منظور یا نامنظور کرے گا۔",
   expenseDecisionFailed: "فیصلہ محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔",
   selfApprovalTitle: "ایڈمن اپنا خرچ خود منظور کر سکے",
   selfApprovalHint: "بند: خرچ لکھنے والے کے علاوہ کوئی دوسرا ایڈمن منظور کرے گا۔",

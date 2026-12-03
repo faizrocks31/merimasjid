@@ -134,13 +134,10 @@ export async function approveExpenseAction(_prev: ExpenseState, formData: FormDa
   // self-review is allowed (and audited) so expenses are not stuck forever.
   let selfReviewed = false;
   if (expense.enteredBy === user.id) {
-    const [otherApprovers, masjid] = await Promise.all([
-      prisma.masjidUser.count({
-        where: { masjidId: user.masjidId!, role: "ADMIN", status: "ACTIVE", userId: { not: user.id } },
-      }),
-      prisma.masjid.findUnique({ where: { id: user.masjidId! }, select: { allowSelfExpenseApproval: true } }),
-    ]);
-    if (otherApprovers > 0 && !masjid?.allowSelfExpenseApproval) {
+    const otherApprovers = await prisma.masjidUser.count({
+      where: { masjidId: user.masjidId!, role: "ADMIN", status: "ACTIVE", userId: { not: user.id } },
+    });
+    if (otherApprovers > 0) {
       return { error: t("expenseOwnReviewBlocked") };
     }
     selfReviewed = true;
@@ -174,41 +171,5 @@ export async function approveExpenseAction(_prev: ExpenseState, formData: FormDa
     console.error("approveExpenseAction failed", err);
     if (err instanceof Error && err.message === "EXPENSE_ALREADY_REVIEWED") return { error: t("expenseAlreadyReviewed") };
     return { error: t("expenseDecisionFailed") };
-  }
-}
-
-/** Masjid setting: may an admin review an expense they entered themselves? */
-export async function setSelfExpenseApprovalAction(_prev: ExpenseState, formData: FormData): Promise<ExpenseState> {
-  let user;
-  try {
-    user = await requireStaff();
-    assertCan(user.role, "settings:write");
-  } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
-      return { error: err.message };
-    }
-    throw err;
-  }
-  const allow = formData.get("allow") === "1";
-  try {
-    await prisma.$transaction(async (tx) => {
-      const before = await tx.masjid.findUnique({ where: { id: user.masjidId! }, select: { allowSelfExpenseApproval: true } });
-      await tx.masjid.update({ where: { id: user.masjidId! }, data: { allowSelfExpenseApproval: allow } });
-      await writeAudit(tx, {
-        masjidId: user.masjidId,
-        actorUserId: user.id,
-        action: "settings.selfExpenseApproval",
-        entityType: "Masjid",
-        entityId: user.masjidId!,
-        before: { allowSelfExpenseApproval: before?.allowSelfExpenseApproval ?? false },
-        after: { allowSelfExpenseApproval: allow },
-      });
-    });
-    revalidatePath("/expenses");
-    return { ok: true };
-  } catch (err) {
-    console.error("setSelfExpenseApprovalAction failed", err);
-    const { t } = await getDictionary();
-    return { error: t("errorGeneric") };
   }
 }

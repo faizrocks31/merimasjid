@@ -8,7 +8,6 @@ import { formatDate } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { SelfApprovalToggle } from "./self-approval-toggle";
 import { ExpenseDecision } from "./expense-decision";
 import { ExpenseStatusBadge } from "@/components/status-badges";
 import { ExpenseForm } from "./expense-form";
@@ -60,9 +59,8 @@ export default async function ExpensesPage({
       : { ...base, ...inMonth, approvalStatus: status === "ALL" ? { not: "PENDING" } : status };
 
   const include = { category: true, enteredByUser: { select: { name: true } } } as const;
-  const [categories, masjid, pendingList, restCount, restList, monthGroups, pendingAllCount] = await Promise.all([
+  const [categories, pendingList, restCount, restList, monthGroups, pendingAllCount] = await Promise.all([
     prisma.expenseCategory.findMany({ where: { masjidId, active: true }, orderBy: { name: "asc" } }),
-    prisma.masjid.findUnique({ where: { id: masjidId }, select: { allowSelfExpenseApproval: true } }),
     status === "ALL" || status === "PENDING"
       ? prisma.expense.findMany({ where: pendingWhere, orderBy: { date: "desc" }, take: 200, include })
       : Promise.resolve([]),
@@ -147,16 +145,6 @@ export default async function ExpensesPage({
               )}
             </div>
           </Card>
-          {can(user.role, "settings:write") ? (
-            <Card>
-              <div className="p-4">
-                <SelfApprovalToggle
-                  allowed={masjid?.allowSelfExpenseApproval ?? false}
-                  labels={{ title: t("selfApprovalTitle"), hint: t("selfApprovalHint"), on: t("selfApprovalOn"), off: t("selfApprovalOff") }}
-                />
-              </div>
-            </Card>
-          ) : null}
         </div>
 
         <div className="min-w-0 lg:col-span-2">
