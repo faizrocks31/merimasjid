@@ -58,7 +58,7 @@ export function StaffShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-tile)] bg-[var(--surface-card)]/95 px-4 backdrop-blur lg:px-8">
-          <div className="flex items-center gap-2 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
             <Logo size="sm" />
             <span className="truncate text-sm font-semibold text-[var(--ink-primary)]">{user.masjid?.name ?? t("appName")}</span>
           </div>
@@ -67,7 +67,7 @@ export function StaffShell({
             <span className="text-sm font-semibold text-[var(--ink-primary)] truncate max-w-[200px]">{user.masjid?.name ?? t("appName")}</span>
             <span className="num font-manrope text-xs text-[var(--ink-muted-new)] whitespace-nowrap">{new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="hidden lg:flex items-center gap-2">
               <LocaleSwitcher current={locale} label={t("language")} compact={false} />
             </div>

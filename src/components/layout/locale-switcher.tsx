@@ -45,6 +45,8 @@ export function LocaleSwitcher({ current, label, compact = false }: { current: L
             aria-label={LOCALE_LABELS[locale]}
             className={cn(
               "rounded-md px-2 py-1 text-[11px] transition-colors whitespace-nowrap",
+              // Phones: a finger-sized tap target
+              compact && "min-h-9 min-w-8 px-2 text-xs",
               locale === current
                 ? "bg-[var(--brand-primary)] font-medium text-white"
                 : "text-[var(--ink-primary)] hover:bg-[var(--surface-field)]",

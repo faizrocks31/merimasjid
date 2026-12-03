@@ -339,6 +339,12 @@ export function PrayerTimesForm({
                 value={localTimes[key as keyof typeof localTimes] || ""}
                 onChange={(val) => handleTimeChange(key, val)}
                 label={label}
+                hint={hint}
+                icon={
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ color: fg, backgroundColor: bg }} aria-hidden="true">
+                    <Icon className="h-6 w-6" />
+                  </span>
+                }
                 disabled={pending}
                 format="12h"
                 labels={{

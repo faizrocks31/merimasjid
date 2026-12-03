@@ -37,6 +37,7 @@ model Masjid {
   maghribTime                String?                     @default("18:15")
   sunriseTime                String?                     @default("06:45")
   prayerTimesUpdatedAt       DateTime?
+  allowSelfExpenseApproval   Boolean                     @default(false)
   auditLogs                  AuditLog[]
   collectionDefinitions      CollectionDefinition[]
   collectionEvents           CollectionEvent[]

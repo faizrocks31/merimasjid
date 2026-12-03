@@ -21,6 +21,10 @@ interface AnalogTimePickerProps {
   value: string; // HH:mm 24-hour format
   onChange: (value: string) => void;
   label?: string;
+  /** Short line under the title in the dialog (e.g. when the prayer happens). */
+  hint?: string;
+  /** Icon shown above the title in the dialog. */
+  icon?: React.ReactNode;
   disabled?: boolean;
   format?: "12h" | "24h";
   error?: string;
@@ -66,6 +70,8 @@ export function AnalogTimePicker({
   value,
   onChange,
   label,
+  hint,
+  icon,
   disabled = false,
   format = "12h",
   error,
@@ -475,9 +481,17 @@ export function AnalogTimePicker({
         <BottomSheet
           open={isOpen}
           onClose={handleCancel}
-          title={label || labels.selectTime}
+          // With an icon the big centred heading below replaces the sheet title.
+          title={icon ? "" : label || labels.selectTime}
           className="max-h-[90vh]"
         >
+          {icon ? (
+            <div className="mb-3 flex flex-col items-center gap-1 text-center">
+              {icon}
+              <p className="text-2xl font-bold leading-tight text-[var(--ink)]">{label || labels.selectTime}</p>
+              {hint ? <p className="text-xs text-[var(--ink-muted)]">{hint}</p> : null}
+            </div>
+          ) : null}
           {content}
         </BottomSheet>
       </>
@@ -518,14 +532,16 @@ export function AnalogTimePicker({
             aria-hidden="true"
           />
           <div className="relative z-10 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[var(--surface-card)] shadow-2xl border border-[var(--border-subtle)] p-5 animate-fade-in">
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)] mb-3">
-              <h3 id="time-picker-title" className="font-bold text-base text-[var(--ink)]">
+            <div className="relative flex flex-col items-center gap-1 px-8 pb-3 border-b border-[var(--border-subtle)] mb-3 text-center">
+              {icon ? <div className="mb-1">{icon}</div> : null}
+              <h3 id="time-picker-title" className="font-bold text-2xl leading-tight text-[var(--ink)]">
                 {label || labels.selectTime}
               </h3>
+              {hint ? <p className="text-xs text-[var(--ink-muted)]">{hint}</p> : null}
               <button
                 type="button"
                 onClick={handleCancel}
-                className="p-1 rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface)]"
+                className="absolute end-0 top-0 p-1 rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface)]"
                 aria-label={labels.cancel}
               >
                 <X className="h-5 w-5" />

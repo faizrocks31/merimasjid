@@ -37,7 +37,9 @@ export function ExpenseForm({
       const baseFields = getFormFields("expense");
       return baseFields
         .map((f) => {
-          const mapped = { ...f, label: labels[f.name] ?? f.label };
+          // The registry's hints are English-only; the date picker and the
+          // letters-only filter already guide the user, so drop them here.
+          const mapped: typeof f = { ...f, label: labels[f.name] ?? f.label, helpText: undefined };
           if (mapped.name === "categoryId") {
             mapped.options = categories.map((c) => ({ value: c.id, label: c.name }));
           }

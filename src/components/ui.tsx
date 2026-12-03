@@ -880,7 +880,7 @@ export function ReceiptPreview({
       >
       {/* Watermark */}
       <div className="watermark absolute inset-0 flex items-center justify-center pointer-events-none overflow-hidden rounded-[20px]">
-        <svg viewBox="0 0 100 100" fill="#E3F3EA" width="60%" height="60%" style={{opacity: 0.08}}>
+        <svg viewBox="0 0 100 100" fill="#E3F3EA" width="45%" height="45%" style={{opacity: 0.5}}>
           <path d="M50 4 L60 35 L95 35 L68 55 L78 90 L50 70 L22 90 L32 55 L5 35 L40 35 Z" />
         </svg>
       </div>
@@ -891,17 +891,15 @@ export function ReceiptPreview({
 
       {/* Header band */}
       <div className="header-band relative -mx-5 mb-5 px-5 py-4 rounded-t-[22px] bg-[var(--brand-hero)] border-b-2 border-[var(--brand-primary)]">
-        <div className="corner-icon absolute top-1/2 -translate-y-1/2 left-5 text-[var(--gold-accent)]">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24"><path d="M12 2C6.48 2 2 6.48 2 12c0 3.74 2.17 6.95 5.2 8.6L12 22l4.8-1.4C19.83 18.95 22 15.74 22 12S17.52 2 12 2zm0 2c3.53 0 6.43 2.61 6.92 6H21.17C20.63 5.02 15.84 2 12 2zm7 13.78C17.2 15.3 14.26 16 12 16c-2.26 0-5.2-.7-7.17-2.22L12 4.4l7.17 11.38z"/></svg>
-        </div>
-        <div className="corner-icon absolute top-1/2 -translate-y-1/2 right-5 text-[var(--gold-accent)]">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="24" height="24"><path d="M12 2C6.48 2 2 6.48 2 12c0 3.74 2.17 6.95 5.2 8.6L12 22l4.8-1.4C19.83 18.95 22 15.74 22 12S17.52 2 12 2zm0 2c3.53 0 6.43 2.61 6.92 6H21.17C20.63 5.02 15.84 2 12 2zm7 13.78C17.2 15.3 14.26 16 12 16c-2.26 0-5.2-.7-7.17-2.22L12 4.4l7.17 11.38z"/></svg>
-        </div>
-        <h1 className="text-white font-poppins font-bold text-[24px] text-center leading-[1.2]">
+        {/* eslint-disable-next-line @next/next/no-img-element -- same PNG the PDF receipt embeds */}
+        <img src="/receipt-logo.png" alt="" className="corner-icon absolute top-1/2 -translate-y-1/2 left-3 h-10 w-auto sm:h-12" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/receipt-logo.png" alt="" className="corner-icon absolute top-1/2 -translate-y-1/2 right-3 h-10 w-auto sm:h-12" />
+        <h1 className="px-12 sm:px-16 text-white font-poppins font-bold text-[24px] text-center leading-[1.2]">
           {masjidName}
         </h1>
         {(masjidAddress || masjidPhone) && (
-          <div className="mt-1 font-poppins font-medium text-[10px] uppercase tracking-[0.1em] text-[var(--gold-accent)] text-center">
+          <div className="mt-1 px-12 sm:px-16 font-poppins font-medium text-[10px] uppercase tracking-[0.1em] text-[var(--gold-accent)] text-center">
             {masjidAddress}{masjidAddress && masjidPhone ? "  |  " : ""}{masjidPhone}
           </div>
         )}
@@ -944,7 +942,8 @@ export function ReceiptPreview({
               <label className="field-label block font-poppins font-bold text-[13px] text-[var(--brand-primary)] mb-0.5">मोहतरम जनाब</label>
               <div className="field-value-line border-b-2 border-dotted border-[var(--brand-primary)] min-h-[24px] flex items-end">
                 <span className="field-value field-value-strong font-poppins font-semibold text-[12px] text-[var(--ink-primary)]">
-                  {memberNo ? `${memberNo} — ${donorName || "—"}` : `__________ — ${donorName || "—"}`}
+                  {/* Same as the PDF: "Name (MAS-003)" for members, name only for walk-in donors */}
+                  {memberNo ? `${donorName || "—"} (${memberNo})` : donorName || "—"}
                 </span>
               </div>
             </div>

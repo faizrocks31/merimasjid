@@ -4,8 +4,7 @@ import { useState, useMemo } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus, Search, Users, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { Button, Card, EmptyState, PageHeader, Field } from "@/components/ui";
-import { MemberStatusBadge } from "@/components/status-badges";
+import { Badge, Button, Card, EmptyState, PageHeader, Field } from "@/components/ui";
 import { formatDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 
@@ -260,7 +259,7 @@ export function MembersPageClient({
                         <span className="text-[var(--ink-muted)]">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-end"><MemberStatusBadge status={m.status as "ACTIVE" | "INACTIVE" | "SUSPENDED"} /></td>
+                    <td className="px-4 py-2.5 text-end"><Badge tone={m.status === "ACTIVE" ? "success" : "neutral"}>{m.status === "ACTIVE" ? labels.active : m.status === "INACTIVE" ? labels.inactive : m.status}</Badge></td>
                   </tr>
                 ))}
               </tbody>

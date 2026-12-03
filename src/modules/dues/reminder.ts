@@ -6,10 +6,16 @@ import type { MemberPending } from "./pending";
  * reminder of what they owe. Returns null when the member has no phone.
  * (One chat at a time works without the WhatsApp Business API.)
  */
-export function whatsappReminderLink(p: MemberPending, masjidName: string): string | null {
-  const digits = (p.phone ?? "").replace(/\D/g, "");
+/** A phone number as wa.me wants it (country code, digits only), or null. */
+export function whatsappPhone(raw: string | null | undefined): string | null {
+  const digits = (raw ?? "").replace(/\D/g, "");
   if (digits.length < 10) return null;
-  const phone = digits.length === 10 ? `91${digits}` : digits;
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
+export function whatsappReminderLink(p: MemberPending, masjidName: string): string | null {
+  const phone = whatsappPhone(p.phone);
+  if (!phone) return null;
 
   const lines = p.groups.map((g) => `• ${g.name}${g.detail ? ` (${g.detail})` : ""}: ${formatPaise(g.amountPaise)}`);
   const text = [

@@ -130,7 +130,7 @@ export function ReceiptTemplate({
             <label className="block text-[13px] sm:text-[15px] font-bold text-[var(--brand-primary)]">मोहतरम जनाब</label>
             <div className="mt-1 border-b-2 border-dotted border-[var(--brand-primary)] min-h-[28px] flex items-end">
               <span className="font-manrope font-semibold text-[14px] sm:text-[15px] text-[var(--ink-primary)]">
-                {memberNo ? `${memberNo} — ${donorName}` : `__________ — ${donorName}`}
+                {memberNo ? `${donorName} (${memberNo})` : donorName}
               </span>
             </div>
           </div>

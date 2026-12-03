@@ -1,6 +1,6 @@
 "use client";
 
-import { Printer, Download, Share2, RotateCcw } from "lucide-react";
+import { Printer, Download, Share2, RotateCcw, MessageCircle } from "lucide-react";
 import { useRef, useTransition, useState } from "react";
 import { recordReprintAction } from "@/modules/payments/actions";
 import { Button } from "@/components/ui";
@@ -11,6 +11,7 @@ export function ReceiptActions({
   donorName,
   amountText,
   whatsappText,
+  memberPhone,
   canReprint,
   isDuplicateCopy,
   labels,
@@ -20,6 +21,8 @@ export function ReceiptActions({
   donorName: string;
   amountText: string;
   whatsappText: string;
+  /** The member's current number for wa.me (e.g. 919876543210), when known. */
+  memberPhone?: string | null;
   canReprint: boolean;
   /** True when this view already is a duplicate copy, so its PDF matches. */
   isDuplicateCopy: boolean;
@@ -56,11 +59,14 @@ export function ReceiptActions({
   async function share() {
     if (sharing) return;
     setNote(null);
+    // WhatsApp often drops the text when a file comes from the share sheet,
+    // so the message is also copied (inside this tap) for pasting.
+    const copied = copyMessage();
     const canShareFiles = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
 
     // A PDF built on an earlier tap: share it now, while this tap still counts.
     if (readyFile.current && canShareFiles) {
-      await shareFile(readyFile.current);
+      await shareFile(readyFile.current, await copied);
       return;
     }
 
@@ -78,7 +84,7 @@ export function ReceiptActions({
 
       if (canShareFiles && navigator.canShare({ files: [file] })) {
         readyFile.current = file;
-        await shareFile(file);
+        await shareFile(file, await copied);
         return;
       }
 
@@ -105,9 +111,19 @@ export function ReceiptActions({
     }
   }
 
-  async function shareFile(file: File) {
+  /** Copies the WhatsApp message; resolves true when it worked. */
+  function copyMessage(): Promise<boolean> {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return Promise.resolve(false);
+    return navigator.clipboard.writeText(whatsappText).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  async function shareFile(file: File, textCopied = false) {
     try {
       await navigator.share({ files: [file], text: whatsappText });
+      if (textCopied) setNote(labels.shareTextCopied);
     } catch (err) {
       if (err instanceof DOMException) {
         // The person closed the share sheet: nothing to report.
@@ -124,6 +140,25 @@ export function ReceiptActions({
     }
   }
 
+  /**
+   * Opens the member's own WhatsApp chat (like the dues reminder on the
+   * dashboard) with the receipt message, and saves the PDF so it can be
+   * attached with 📎 — wa.me links cannot carry files.
+   */
+  function sendToMember() {
+    if (!memberPhone) return;
+    setNote(null);
+    const suffix = isDuplicateCopy ? "?duplicate=1" : "";
+    const a = document.createElement("a");
+    a.href = `/api/receipts/${paymentId}/pdf${suffix}`;
+    a.download = `receipt-${receiptNo}${isDuplicateCopy ? "-duplicate" : ""}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.open(`https://wa.me/${memberPhone}?text=${encodeURIComponent(whatsappText)}`, "_blank", "noopener,noreferrer");
+    setNote(labels.shareAttachNote);
+  }
+
   function downloadPdf() {
     setNote(null);
     const suffix = isDuplicateCopy ? "?duplicate=1" : "";
@@ -138,8 +173,20 @@ export function ReceiptActions({
       <Button type="button" size="sm" variant="secondary" onClick={downloadPdf}>
         <Download className="h-4 w-4" /> {labels.downloadPdf}
       </Button>
-      <Button type="button" size="sm" variant="secondary" onClick={share} disabled={sharing}>
-        <Share2 className="h-4 w-4" /> {sharing ? labels.sharePreparing : labels.shareWhatsApp}
+      {/* One WhatsApp button. A registered member's chat opens on their current
+          number (wa.me cannot carry the file, so the PDF is saved for 📎).
+          Walk-in donors: the phone's share sheet with the PDF attached. */}
+      <Button
+        type="button"
+        size="sm"
+        onClick={memberPhone ? sendToMember : share}
+        disabled={sharing}
+        className="border-[#25D366] bg-[#25D366] text-white hover:bg-[#1ebe5a]"
+        title={memberPhone ? `+${memberPhone}` : undefined}
+      >
+        {memberPhone ? <MessageCircle className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
+        {sharing ? labels.sharePreparing : labels.shareWhatsApp}
+        {memberPhone ? <span className="num text-xs opacity-90">+{memberPhone.slice(0, -10)} {memberPhone.slice(-10)}</span> : null}
       </Button>
       {canReprint ? (
         <Button

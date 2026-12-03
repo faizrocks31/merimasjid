@@ -8,6 +8,7 @@ import { ReversePayment } from "./reverse-payment";
 import { AutoPrint } from "./auto-print";
 import { requireReceipt } from "@/modules/receipts/load";
 import { buildReceiptView } from "@/modules/receipts/view";
+import { whatsappPhone } from "@/modules/dues/reminder";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,8 @@ export default async function ReceiptPage({
   const isStaff = user.role !== ROLES.MEMBER;
   // The WhatsApp message is always Hindi, whatever language the app is in.
   const whatsappText = buildWhatsappText(view);
+  // Staff can open the member's own chat directly, on the member's current number.
+  const memberPhone = isStaff ? whatsappPhone(payment.donorMember?.phone) : null;
 
   return (
     <>
@@ -50,6 +53,7 @@ export default async function ReceiptPage({
           donorName={view.donorName}
           amountText={view.amountText}
           whatsappText={whatsappText}
+          memberPhone={memberPhone}
           canReprint={can(user.role, "receipt:reprint")}
           isDuplicateCopy={duplicate}
           labels={{
@@ -59,6 +63,7 @@ export default async function ReceiptPage({
             sharePreparing: t("sharePreparing"),
             shareAttachNote: t("shareAttachNote"),
             shareReady: t("shareReady"),
+            shareTextCopied: t("shareTextCopied"),
             errorGeneric: t("errorGeneric"),
             reprint: t("reprint"),
             duplicate: t("duplicate"),

@@ -17,7 +17,7 @@ export async function loadReceipt(paymentId: string) {
   const payment = await prisma.payment.findFirst({
     where: { id: paymentId, masjidId: user.masjidId },
     include: {
-      donorMember: { select: { id: true, memberNo: true, fullName: true } },
+      donorMember: { select: { id: true, memberNo: true, fullName: true, phone: true } },
       enteredByUser: { select: { name: true } },
       allocations: {
         orderBy: { createdAt: "asc" },
