@@ -166,7 +166,7 @@ export const en = {
   expenseDecisionUnclear: "Could not tell whether to approve or reject. Please try again.",
   expenseNotFound: "Expense not found.",
   expenseAlreadyReviewed: "This expense has already been approved or rejected.",
-  expenseOwnReviewBlocked: "You entered this expense yourself, so another admin must approve or reject it.",
+  expenseOwnReviewBlocked: "You entered this expense yourself, so another admin must approve or reject it. (This can be changed on the expenses page.)",
   expenseDecisionFailed: "Could not save the decision. Please try again.",
   selfApprovalTitle: "Admins may approve their own expenses",
   selfApprovalHint: "Off: an expense must be approved by an admin other than the one who entered it.",
