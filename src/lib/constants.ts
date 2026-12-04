@@ -8,9 +8,12 @@ export const ROLES = {
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
 
-/** Staff roles that may be assigned through the staff-management screen. */
+/**
+ * Staff roles that may be assigned through the staff-management screen.
+ * SUPER_ADMIN is deliberately not here: it is the platform owner's role and is
+ * only ever assigned by a database script, never from inside a masjid.
+ */
 export const STAFF_ROLES: Role[] = [
-  ROLES.SUPER_ADMIN,
   ROLES.ADMIN,
   ROLES.COLLECTOR,
   ROLES.AUDITOR,

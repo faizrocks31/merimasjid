@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sendDuesReminders } from "@/lib/dues";
+import { requireCronAuth } from "@/lib/cron-auth";
 
 /**
  * Vercel Cron endpoint – runs daily to send dues reminders for periods due within 3 days.
@@ -7,13 +8,11 @@ import { sendDuesReminders } from "@/lib/dues";
  */
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  try {
-    // This endpoint should only be called by Vercel Cron
-    const authHeader = "Bearer " + process.env.CRON_SECRET;
-    // In production, you'd verify the Authorization header matches
-    // For now, we just run it
+export async function GET(request: Request) {
+  const denied = requireCronAuth(request);
+  if (denied) return denied;
 
+  try {
     const masjids = await import("@/lib/db").then(m => m.prisma.masjid.findMany({
       where: { status: "ACTIVE", deletedAt: null },
       select: { id: true },
