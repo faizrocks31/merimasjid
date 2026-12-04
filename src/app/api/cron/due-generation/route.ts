@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { generateAllAutomaticDues } from "@/lib/dues-generation";
+import { requireCronAuth } from "@/lib/cron-auth";
 
 /**
  * Vercel Cron endpoint – runs daily at 8:30 PM UTC (or scheduled time) to generate automatic dues.
@@ -9,15 +10,10 @@ import { generateAllAutomaticDues } from "@/lib/dues-generation";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  try {
-    // Verify Vercel Cron secret if configured
-    const authHeader = request.headers.get("authorization");
-    const cronSecret = process.env.CRON_SECRET;
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      // In development or if not strictly enforced, we can log a warning, but for security in production:
-      // return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+  const denied = requireCronAuth(request);
+  if (denied) return denied;
 
+  try {
     // Find all active masjids with automatic dues generation enabled
     const masjids = await prisma.masjid.findMany({
       where: {
