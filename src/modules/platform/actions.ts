@@ -1,4 +1,6 @@
 "use server";
+import { normalizeMobile } from "@/lib/phone";
+import { findUserByMobile } from "@/lib/member-numbers";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -35,10 +37,6 @@ async function requirePlatformAdmin() {
 const DEFAULT_RECEIPT_FOOTER = "Jazak Allah Khair for your contribution.";
 
 /** A 10-digit Indian mobile, with an optional +91 / 0 in front and any spaces or dashes. */
-function normalizeMobile(raw: string): string | null {
-  const digits = raw.replace(/[\s-]/g, "").replace(/^\+91/, "").replace(/^0(?=\d{10}$)/, "");
-  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
-}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -127,7 +125,7 @@ export async function resetMasjidAdminPasswordAction(formData: FormData): Promis
   });
   if (!membership) return { error: p.errNotAllowed };
 
-  const phone = (membership.user.phone ?? "").replace(/\D/g, "");
+  const phone = normalizeMobile(membership.user.phone);
   if (!phone) return { error: p.errNoPhone };
 
   try {
@@ -325,7 +323,7 @@ export async function createMasjidStep2Action(
   // Email and mobile identify a login, so they must be unique across all users.
   const [existingEmail, existingPhone] = await Promise.all([
     prisma.user.findFirst({ where: { email: { equals: adminEmail, mode: "insensitive" } }, select: { id: true } }),
-    prisma.user.findFirst({ where: { phone: adminPhone! }, select: { id: true } }),
+    findUserByMobile(prisma, adminPhone),
   ]);
   if (existingEmail) return { error: "This email is already registered.", code: "errEmailTaken", fieldErrors: { adminEmail: "errEmailTaken" } };
   if (existingPhone) return { error: "This mobile number is already registered.", code: "errPhoneTaken", fieldErrors: { adminPhone: "errPhoneTaken" } };

@@ -18,6 +18,9 @@ import { cookies } from "next/headers";
 import { LOCALE_COOKIE } from "@/i18n";
 import { isLocale } from "@/i18n/config";
 import { fill, passwordText } from "@/i18n/password";
+import { getMobileText } from "@/i18n/mobile";
+import { normalizeMobile } from "@/lib/phone";
+import { findMemberNumberClash } from "@/lib/member-numbers";
 
 export type MemberFormState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
 
@@ -39,6 +42,21 @@ function parse(formData: FormData) {
   });
 }
 
+/** The form error for a number already on another member, or null. */
+async function numberClashState(
+  db: typeof prisma,
+  masjidId: string,
+  input: { phone?: string; alternatePhone?: string },
+  excludeMemberId?: string,
+): Promise<MemberFormState | null> {
+  const clash = await findMemberNumberClash(db, masjidId, input, excludeMemberId);
+  if (!clash) return null;
+  const m = await getMobileText();
+  const message =
+    clash.kind === "same" ? m.errAltSameAsPrimary : fill(m.errNumberTaken, { no: clash.memberNo, name: clash.fullName });
+  return { error: message, fieldErrors: { [clash.field]: message } };
+}
+
 function fieldErrorsOf(issues: { path: PropertyKey[]; message: string }[]) {
   const out: Record<string, string> = {};
   for (const i of issues) out[String(i.path[0] ?? "form")] = i.message;
@@ -56,7 +74,7 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
   const input = parsed.data;
 
   const portalEmail = input.email?.trim().toLowerCase();
-  const portalPhone = input.phone?.replace(/\D/g, "");
+  const portalPhone = input.phone;
   const shouldCreatePortal = Boolean(portalEmail && portalPhone);
   if (portalEmail) {
     const duplicateUser = await prisma.user.findFirst({
@@ -72,17 +90,9 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
     }
   }
 
-  // Check for duplicate phone in this masjid BEFORE transaction
-  if (input.phone) {
-    const rawPhone = input.phone.replace(/\D/g, "");
-    const existing = await prisma.member.findFirst({
-      where: { masjidId: user.masjidId!, phone: rawPhone },
-      select: { id: true, memberNo: true, fullName: true },
-    });
-    if (existing) {
-      return { error: "User Already Exist", fieldErrors: { phone: "User Already Exist" } };
-    }
-  }
+  // One number, one member: neither number may be on another member here.
+  const clash = await numberClashState(prisma, user.masjidId!, input);
+  if (clash) return clash;
 
   try {
     const member = await prisma.$transaction(async (tx) => {
@@ -103,6 +113,9 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
       if (existing) {
         return { id: existing.id, memberNo: existing.memberNo, duplicate: true };
       }
+
+      // Checked again inside the transaction, against a parallel save.
+      if (await findMemberNumberClash(tx, user.masjidId!, input)) throw new Error("MEMBER_NUMBER_TAKEN");
 
       const memberNo = await nextMemberNumber(tx, user.masjidId!);
 
@@ -136,8 +149,8 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
           memberNo,
           fullName: input.fullName,
           fatherName: input.fatherName ?? null,
-          phone: input.phone ? input.phone.replace(/\D/g, "") : null,
-          alternatePhone: input.alternatePhone ? input.alternatePhone.replace(/\D/g, "") : null,
+          phone: input.phone ?? null,
+          alternatePhone: input.alternatePhone ?? null,
           email: input.email ? input.email.toLowerCase() : null,
           address: input.address ?? null,
           joinDate: input.joinDate ? (parseISODate(input.joinDate) ?? new Date()) : new Date(),
@@ -168,6 +181,9 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
     revalidatePath("/members");
     redirect(`/members/${member.id}`);
   } catch (err) {
+    if (err instanceof Error && err.message === "MEMBER_NUMBER_TAKEN") {
+      return (await numberClashState(prisma, user.masjidId!, input)) ?? { error: "Could not save the member." };
+    }
     if ((err instanceof Error && err.message === "PORTAL_EMAIL_TAKEN") || (err instanceof Error && "code" in err && err.code === "P2002")) {
       return { error: "This email is already in use.", fieldErrors: { email: "Already in use" } };
     }
@@ -197,7 +213,7 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
   if (!existing) return { error: "Member not found in this Masjid." };
 
   const portalEmail = input.email?.trim().toLowerCase();
-  const portalPhone = input.phone?.replace(/\D/g, "");
+  const portalPhone = input.phone;
   const linkedUserId = existing.userId;
 
   if (portalEmail) {
@@ -223,20 +239,13 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
     }
   }
 
-  // Check for duplicate phone (excluding this member)
-  if (input.phone) {
-    const rawPhone = input.phone.replace(/\D/g, "");
-    const duplicate = await prisma.member.findFirst({
-      where: { masjidId: user.masjidId!, phone: rawPhone, NOT: { id: existing.id } },
-      select: { id: true, memberNo: true, fullName: true },
-    });
-    if (duplicate) {
-      return { error: "User Already Exist", fieldErrors: { phone: "User Already Exist" } };
-    }
-  }
+  // One number, one member: neither number may be on another member here.
+  const clash = await numberClashState(prisma, user.masjidId!, input, existing.id);
+  if (clash) return clash;
 
   try {
     await prisma.$transaction(async (tx) => {
+      if (await findMemberNumberClash(tx, user.masjidId!, input, existing.id)) throw new Error("MEMBER_NUMBER_TAKEN");
       let userId = existing.userId;
       if (portalEmail && userId) {
         const collision = await tx.user.findFirst({
@@ -267,8 +276,8 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
           userId,
           fullName: input.fullName,
           fatherName: input.fatherName ?? null,
-          phone: input.phone ? input.phone.replace(/\D/g, "") : null,
-          alternatePhone: input.alternatePhone ? input.alternatePhone.replace(/\D/g, "") : null,
+          phone: input.phone ?? null,
+          alternatePhone: input.alternatePhone ?? null,
           email: input.email ? input.email.toLowerCase() : null,
           address: input.address ?? null,
           joinDate: input.joinDate ? (parseISODate(input.joinDate) ?? existing.joinDate) : existing.joinDate,
@@ -284,7 +293,7 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
         entityType: "Member",
         entityId: existing.id,
         before: { fullName: existing.fullName, phone: existing.phone, status: existing.status },
-        after: { fullName: input.fullName, phone: input.phone ? input.phone.replace(/\D/g, "") : null, status: input.status },
+        after: { fullName: input.fullName, phone: input.phone ?? null, status: input.status },
       });
     });
 
@@ -292,6 +301,9 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
     revalidatePath(`/members/${existing.id}`);
     redirect(`/members/${existing.id}`);
   } catch (err) {
+    if (err instanceof Error && err.message === "MEMBER_NUMBER_TAKEN") {
+      return (await numberClashState(prisma, user.masjidId!, input, existing.id)) ?? { error: "Could not update the member." };
+    }
     if (err instanceof Error && err.message === "PORTAL_EMAIL_TAKEN") {
       return { error: "This email is already in use.", fieldErrors: { email: "Already in use" } };
     }
@@ -326,7 +338,7 @@ export async function resetMemberPasswordAction(memberId: string): Promise<Reset
   if (!member) return { error: p.errGeneric };
   if (!member.userId) return { error: p.errNoLogin };
 
-  const phone = (member.phone ?? "").replace(/\D/g, "");
+  const phone = normalizeMobile(member.phone);
   if (!phone) return { error: p.errNoPhone };
 
   const isStaff = await prisma.masjidUser.count({ where: { userId: member.userId } });

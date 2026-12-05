@@ -1,6 +1,19 @@
 import { z } from "zod";
+import { normalizeMobile } from "./phone";
+
 import { FREQUENCIES, PAYMENT_MODES, CATEGORY_FREQUENCIES, COLLECTION_MODES, EVENT_STATUS } from "@/lib/constants";
 import { UPI_ID_PATTERN } from "./upi";
+
+/**
+ * An optional Indian mobile number. Accepts "+91 98765-43210" and the like,
+ * and gives back the 10 digits (or undefined when left blank).
+ */
+function mobileField() {
+  return z.string().trim()
+    .refine((v) => v === "" || normalizeMobile(v) !== null, "10-digit Indian mobile (starts 6-9)")
+    .transform((v) => (v === "" ? undefined : (normalizeMobile(v) ?? undefined)))
+    .optional();
+}
 
 // ============================================
 // CENTRAL VALIDATION REGISTRY
@@ -230,7 +243,8 @@ function getCommonRule(name: keyof typeof COMMON_RULES): z.ZodTypeAny {
     }
     case "phone": {
       const rule = r as { label: string; pattern: RegExp; patternMsg: string };
-      schema = z.string().trim().regex(rule.pattern, rule.patternMsg).optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v));
+      schema = z.string().trim().refine((v) => v === "" || normalizeMobile(v) !== null, rule.patternMsg)
+        .transform((v) => (v === "" ? undefined : (normalizeMobile(v) ?? v))).optional();
       break;
     }
     case "email": {
@@ -339,8 +353,8 @@ function buildFieldSchema(entity: string, field: string, config: Record<string, 
 const memberShape = {
   fullName: z.string().trim().min(1, "Full name is required").max(200, "Full name too long").refine((v) => /^[\p{L}\p{M}\s.\-'']+$/u.test(v), "Only letters, spaces, dots, hyphens, apostrophes"),
   fatherName: z.string().trim().max(150).optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
-  phone: z.string().trim().regex(/^[6-9]\d{9}$/, "10-digit Indian mobile (starts 6-9)").optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
-  alternatePhone: z.string().trim().regex(/^[6-9]\d{9}$/, "10-digit Indian mobile (starts 6-9)").optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
+  phone: mobileField(),
+  alternatePhone: mobileField(),
   email: z.string().trim().toLowerCase().email("Valid email").optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
   address: z.string().trim().max(400).optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
   joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD format").optional(),
@@ -460,9 +474,8 @@ const staffShape = {
   email: z.string().trim().toLowerCase().email("Valid email"),
   password: z.string().min(8, "Password min 8 chars").max(100).optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
   role: z.enum(["ADMIN", "COLLECTOR", "AUDITOR"]),
-  phone: z.string().trim().transform((v) => v.replace(/[\s\-()]/g, "").replace(/^\+?91/, ""))
-    .refine((v) => v === "" || /^[6-9]\d{9}$/.test(v), "10-digit Indian mobile (starts 6-9)")
-    .transform((v) => (v === "" ? undefined : `+91${v}`)).optional(),
+  // Stored as 10 digits, like every other number (it used to be "+91…").
+  phone: mobileField(),
   upiId: z.string().trim().toLowerCase().refine((v) => v === "" || UPI_ID_PATTERN.test(v), "Valid UPI ID (name@upi or 9876543210@ybl)")
     .transform((v) => (v === "" ? undefined : v)).optional(),
 };

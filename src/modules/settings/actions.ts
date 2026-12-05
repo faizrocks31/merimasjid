@@ -1,4 +1,6 @@
 "use server";
+import { storedForms, findUserByMobile } from "@/lib/member-numbers";
+import { getMobileText } from "@/i18n/mobile";
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
@@ -988,16 +990,11 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
   const input = parsed.data;
 
   if (input.phone) {
-    const digits = input.phone.replace(/^\+91/, "");
+    const forms = storedForms(input.phone);
     const conflict = await prisma.member.findFirst({
       where: {
         masjidId: user.masjidId!,
-        OR: [
-          { phone: digits },
-          { phone: input.phone },
-          { alternatePhone: digits },
-          { alternatePhone: input.phone },
-        ],
+        OR: [{ phone: { in: forms } }, { alternatePhone: { in: forms } }],
       },
       select: { id: true, fullName: true },
     });
@@ -1017,6 +1014,8 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
       }
 
       let account = await tx.user.findUnique({ where: { email: input.email } });
+      // A mobile number identifies one login only.
+      if (input.phone && (await findUserByMobile(tx, input.phone, account?.id))) throw new Error("PHONE_TAKEN");
       if (!account) {
         if (!input.password) throw new Error("PASSWORD_REQUIRED");
         account = await tx.user.create({
@@ -1060,6 +1059,10 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
     revalidatePath("/staff");
     return { ok: true };
   } catch (err) {
+    if (err instanceof Error && err.message === "PHONE_TAKEN") {
+      const m = await getMobileText();
+      return { error: m.errLoginTaken, fieldErrors: { phone: m.errLoginTaken } };
+    }
     if (err instanceof Error && err.message === "ALREADY_STAFF") {
       return { error: "That person is already staff at this Masjid." };
     }

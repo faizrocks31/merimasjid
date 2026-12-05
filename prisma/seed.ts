@@ -204,7 +204,8 @@ async function main() {
 
   for (const memberData of testMembers) {
     const existing = await prisma.member.findFirst({
-      where: { masjidId: masjid.id, phone: `+91${memberData.phone}` },
+      // Older seeds stored "+91…"; numbers are now kept as 10 digits.
+      where: { masjidId: masjid.id, phone: { in: [memberData.phone, `+91${memberData.phone}`] } },
     });
     if (!existing) {
       const memberNo = await nextMemberNumber(prisma, masjid.id);
@@ -214,7 +215,7 @@ async function main() {
           memberNo,
           fullName: memberData.fullName,
           fatherName: memberData.fatherName,
-          phone: `+91${memberData.phone}`,
+          phone: memberData.phone,
           address: memberData.address,
           joinDate: memberData.joinDate,
           status: memberData.status,

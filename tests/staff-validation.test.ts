@@ -19,12 +19,12 @@ describe("staff phone", () => {
     return parsed.success ? parsed.data.phone : undefined;
   };
 
-  it("normalises 10 digits to the +91 form", () => {
-    expect(phone("9876543210")).toBe("+919876543210");
+  it("keeps 10 digits as the one stored form", () => {
+    expect(phone("9876543210")).toBe("9876543210");
   });
 
   it("accepts a spaced, prefixed number and normalises it", () => {
-    expect(phone("+91 98765 43210")).toBe("+919876543210");
+    expect(phone("+91 98765 43210")).toBe("9876543210");
   });
 
   it("rejects a number that does not start with 6-9", () => {
