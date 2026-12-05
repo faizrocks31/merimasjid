@@ -8,7 +8,6 @@ import { prisma } from "@/lib/db";
 import { ROLES } from "@/lib/constants";
 import { getCurrentUser } from "@/lib/auth";
 import { loginAction } from "@/modules/auth/actions";
-import { portalLoginAction } from "@/modules/portal/auth-actions";
 import { switchPlaceAction } from "@/modules/auth/switch-actions";
 
 const COOKIE_NAME = "masjid_session";
@@ -80,7 +79,7 @@ afterAll(async () => {
 describe("member of two masjids", () => {
   it("signs in once and sees both masjids as places", async () => {
     sessionCookie = undefined;
-    expect(await portalLoginAction(undefined, form({ username: PHONE, password: PW }))).toEqual({ redirect: "/portal" });
+    expect(await loginAction(undefined, form({ username: PHONE, password: PW }))).toEqual({ redirect: "/portal" });
     const me = await getCurrentUser();
     expect(me?.role).toBe(ROLES.MEMBER);
     expect(me?.masjidId).toBe(masjidA);

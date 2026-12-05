@@ -14,7 +14,7 @@ export function buildLoginShare(p: { name: string; masjidName: string; mobile: s
     "",
     `${p.masjidName} के मेंबर पोर्टल का लॉग-इन:`,
     "",
-    `लिंक: ${p.appUrl.replace(/\/$/, "")}/portal/login`,
+    `लिंक: ${p.appUrl.replace(/\/$/, "")}/login`,
     `यूज़रनेम (मोबाइल): ${p.mobile}`,
     `पासवर्ड: ${p.password}`,
     "",
