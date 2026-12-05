@@ -79,7 +79,7 @@ async function readSession(): Promise<SessionPayload | null> {
 export type CurrentUser = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   role: Role;
   masjidId: string | null;
   isPlatformAdmin: boolean;

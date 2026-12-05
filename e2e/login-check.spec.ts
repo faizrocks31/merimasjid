@@ -16,7 +16,7 @@ test('login flow works', async ({ page }) => {
   await expect(page.locator('form')).toBeVisible();
 
   // Fill in credentials
-  await page.fill('input[name="email"]', 'superadmin@gmail.com');
+  await page.fill('input[name="username"]', 'superadmin@gmail.com');
   await page.fill('input[name="password"]', 'admin123');
 
   // Submit form
@@ -33,7 +33,7 @@ test('login flow works', async ({ page }) => {
 
 test('login as local admin redirects to dashboard', async ({ page }) => {
   await page.goto(`${BASE_URL}/login`);
-  await page.fill('input[name="email"]', 'localadmin@gmail.com');
+  await page.fill('input[name="username"]', 'localadmin@gmail.com');
   await page.fill('input[name="password"]', 'admin123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/dashboard', { timeout: 10000 });
@@ -43,7 +43,7 @@ test('login as local admin redirects to dashboard', async ({ page }) => {
 
 test('login with wrong password shows error', async ({ page }) => {
   await page.goto(`${BASE_URL}/login`);
-  await page.fill('input[name="email"]', 'superadmin@gmail.com');
+  await page.fill('input[name="username"]', 'superadmin@gmail.com');
   await page.fill('input[name="password"]', 'wrongpassword');
   await page.click('button[type="submit"]');
 

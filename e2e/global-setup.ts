@@ -30,11 +30,11 @@ async function globalSetup(config: FullConfig) {
   await page.goto(`${BASE_URL}/login`);
 
   // Wait for form to be ready
-  await page.waitForSelector('input[name="email"]', { timeout: 10000 });
+  await page.waitForSelector('input[name="username"]', { timeout: 10000 });
   await page.waitForSelector('input[name="password"]', { timeout: 10000 });
   await page.waitForSelector('button[type="submit"]', { timeout: 10000 });
 
-  await page.fill('input[name="email"]', ADMIN_EMAIL);
+  await page.fill('input[name="username"]', ADMIN_EMAIL);
   await page.fill('input[name="password"]', ADMIN_PASSWORD);
   await page.click('button[type="submit"]');
 

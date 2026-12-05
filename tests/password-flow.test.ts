@@ -178,7 +178,7 @@ describe("30-day deadline", () => {
     expect(right?.error).toMatch(/30 days/);
 
     const wrong = await portalLoginAction(undefined, form({ email: memberEmail, password: "not-the-password" }));
-    expect(wrong?.error).toBe("Invalid email or password.");
+    expect(wrong?.error).toBe("Mobile number or password is wrong.");
   });
 
   it("ends a session that was already open", async () => {
@@ -205,7 +205,7 @@ describe("five wrong passwords", () => {
   it("lock for 15 minutes, even for the right password", async () => {
     for (let i = 0; i < 4; i++) {
       const r = await portalLoginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
-      expect(r?.error).toBe("Invalid email or password.");
+      expect(r?.error).toBe("Mobile number or password is wrong.");
     }
     const fifth = await portalLoginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
     expect(fifth?.error).toMatch(/15 minutes/);

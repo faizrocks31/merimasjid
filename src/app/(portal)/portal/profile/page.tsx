@@ -82,7 +82,7 @@ export default async function PortalProfilePage() {
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <Item tile="bg-emerald-50 text-emerald-700" icon={<Phone className="h-5 w-5" />} label={t("phone")} value={member.phone ?? "—"} mono />
-            <Item tile="bg-sky-50 text-sky-700" icon={<Mail className="h-5 w-5" />} label={t("email")} value={user.email} />
+            <Item tile="bg-sky-50 text-sky-700" icon={<Mail className="h-5 w-5" />} label={t("email")} value={user.email ?? "—"} />
             <Item tile="bg-indigo-50 text-indigo-600" icon={<CalendarDays className="h-5 w-5" />} label={t("startDate")} value={formatDate(member.joinDate)} mono />
             <Item tile="bg-rose-50 text-rose-600" icon={<MapPin className="h-5 w-5" />} label={t("address")} value={member.address ?? "—"} />
           </div>

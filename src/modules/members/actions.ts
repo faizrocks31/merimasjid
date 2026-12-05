@@ -20,7 +20,7 @@ import { isLocale } from "@/i18n/config";
 import { fill, passwordText } from "@/i18n/password";
 import { getMobileText } from "@/i18n/mobile";
 import { normalizeMobile } from "@/lib/phone";
-import { findMemberNumberClash } from "@/lib/member-numbers";
+import { findMemberNumberClash, findUserByMobile, storedForms } from "@/lib/member-numbers";
 
 export type MemberFormState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
 
@@ -40,6 +40,51 @@ function parse(formData: FormData) {
     portalPassword: String(formData.get("portalPassword") ?? ""),
     idempotencyKey: String(formData.get("idempotencyKey") ?? ""),
   });
+}
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * The login for a member's mobile number. A number that already has a login
+ * keeps that one login (one person, one login, in every masjid); otherwise a
+ * new login is made with the number as its first password, to be changed at
+ * the first sign-in. The email is optional and only kept if no other login
+ * has it.
+ */
+async function ensureMemberLogin(tx: Tx, p: { name: string; phone: string; email?: string }): Promise<string> {
+  const existing = await findUserByMobile(tx, p.phone);
+  if (existing) return existing.id;
+  const emailTaken = p.email
+    ? await tx.user.findFirst({ where: { email: { equals: p.email, mode: "insensitive" } }, select: { id: true } })
+    : null;
+  if (emailTaken) throw new Error("PORTAL_EMAIL_TAKEN");
+  const created = await tx.user.create({
+    data: {
+      name: p.name,
+      email: p.email ?? null,
+      phone: p.phone,
+      passwordHash: await hashPassword(p.phone),
+      mustChangePassword: true,
+      passwordResetAt: new Date(),
+    },
+  });
+  return created.id;
+}
+
+/**
+ * A member's new number becomes their login number too, but only when that
+ * login is theirs alone (no staff role, no other masjid). A shared login keeps
+ * its number: it belongs to the person, and is changed where they are staff.
+ */
+async function syncLoginNumber(tx: Tx, userId: string, phone: string): Promise<void> {
+  const login = await tx.user.findUnique({
+    where: { id: userId },
+    select: { phone: true, _count: { select: { memberProfiles: true, memberships: true } } },
+  });
+  if (!login || normalizeMobile(login.phone) === phone) return;
+  if (login._count.memberProfiles > 1 || login._count.memberships > 0) return;
+  if (await findUserByMobile(tx, phone, userId)) throw new Error("LOGIN_PHONE_TAKEN");
+  await tx.user.update({ where: { id: userId }, data: { phone } });
 }
 
 /** The form error for a number already on another member, or null. */
@@ -75,10 +120,13 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
 
   const portalEmail = input.email?.trim().toLowerCase();
   const portalPhone = input.phone;
-  const shouldCreatePortal = Boolean(portalEmail && portalPhone);
   if (portalEmail) {
+    // The same email on the login that already holds this number is the same person.
     const duplicateUser = await prisma.user.findFirst({
-      where: { email: { equals: portalEmail, mode: "insensitive" } },
+      where: {
+        email: { equals: portalEmail, mode: "insensitive" },
+        ...(portalPhone ? { NOT: { phone: { in: storedForms(portalPhone) } } } : {}),
+      },
       select: { id: true },
     });
     const duplicateMember = await prisma.member.findFirst({
@@ -120,27 +168,10 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
       const memberNo = await nextMemberNumber(tx, user.masjidId!);
 
       let portalUserId: string | null = null;
-      if (shouldCreatePortal && portalEmail && portalPhone) {
-        const [takenUser, takenMemberEmail] = await Promise.all([
-          tx.user.findFirst({ where: { email: { equals: portalEmail, mode: "insensitive" } }, select: { id: true } }),
-          tx.member.findFirst({
-            where: { masjidId: user.masjidId!, email: { equals: portalEmail, mode: "insensitive" } },
-            select: { id: true },
-          }),
-        ]);
-        if (takenUser || takenMemberEmail) throw new Error("PORTAL_EMAIL_TAKEN");
-        const created = await tx.user.create({
-          data: {
-            name: input.fullName,
-            email: portalEmail,
-            passwordHash: await hashPassword(portalPhone),
-            phone: portalPhone,
-            // The mobile number is the first password and must be replaced.
-            mustChangePassword: true,
-            passwordResetAt: new Date(),
-          },
-        });
-        portalUserId = created.id;
+      // The mobile number is the login. A number that already has a login
+      // (the same person in another masjid, or a staff member) shares it.
+      if (portalPhone) {
+        portalUserId = await ensureMemberLogin(tx, { name: input.fullName, phone: portalPhone, email: portalEmail });
       }
 
       const created = await tx.member.create({
@@ -222,6 +253,7 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
         where: {
           email: { equals: portalEmail, mode: "insensitive" },
           ...(linkedUserId ? { NOT: { id: linkedUserId } } : {}),
+          ...(!linkedUserId && portalPhone ? { NOT: { phone: { in: storedForms(portalPhone) } } } : {}),
         },
         select: { id: true },
       }),
@@ -254,20 +286,11 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
         });
         if (collision) throw new Error("PORTAL_EMAIL_TAKEN");
         await tx.user.update({ where: { id: userId }, data: { email: portalEmail, name: input.fullName } });
-      } else if (portalEmail && portalPhone && !userId) {
-        const collision = await tx.user.findFirst({ where: { email: { equals: portalEmail, mode: "insensitive" } }, select: { id: true } });
-        if (collision) throw new Error("PORTAL_EMAIL_TAKEN");
-        const createdUser = await tx.user.create({
-          data: {
-            name: input.fullName,
-            email: portalEmail,
-            phone: portalPhone,
-            passwordHash: await hashPassword(portalPhone),
-            mustChangePassword: true,
-            passwordResetAt: new Date(),
-          },
-        });
-        userId = createdUser.id;
+      }
+      if (userId && portalPhone) {
+        await syncLoginNumber(tx, userId, portalPhone);
+      } else if (!userId && portalPhone) {
+        userId = await ensureMemberLogin(tx, { name: input.fullName, phone: portalPhone, email: portalEmail });
       }
 
       await tx.member.update({
@@ -303,6 +326,10 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
   } catch (err) {
     if (err instanceof Error && err.message === "MEMBER_NUMBER_TAKEN") {
       return (await numberClashState(prisma, user.masjidId!, input, existing.id)) ?? { error: "Could not update the member." };
+    }
+    if (err instanceof Error && err.message === "LOGIN_PHONE_TAKEN") {
+      const m = await getMobileText();
+      return { error: m.errLoginTaken, fieldErrors: { phone: m.errLoginTaken } };
     }
     if (err instanceof Error && err.message === "PORTAL_EMAIL_TAKEN") {
       return { error: "This email is already in use.", fieldErrors: { email: "Already in use" } };

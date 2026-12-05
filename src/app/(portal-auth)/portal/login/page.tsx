@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { getDictionary } from "@/i18n";
+import { mobileText } from "@/i18n/mobile";
 import { PortalLoginForm } from "./portal-login-form";
 
 export default async function PortalLoginPage() {
@@ -13,11 +14,14 @@ export default async function PortalLoginPage() {
   }
 
   const { locale, t } = await getDictionary();
+  const m = mobileText(locale);
 
   const labels: Record<string, string> = {
     appName: t("appName"),
     signIn: t("signIn"),
-    email: t("email"),
+    username: m.loginLabel,
+    usernamePlaceholder: m.loginPlaceholder,
+    usernameHelp: m.loginHelp,
     password: t("password"),
     loading: t("loading"),
     back: t("back"),

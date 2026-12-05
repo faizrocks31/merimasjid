@@ -17,7 +17,8 @@ export function LoginForm({ locale: initialLocale, labels }: { locale: Locale; l
     () => getFormFields("login").map((f) => ({
       ...f,
       label: labels[f.name] ?? f.label,
-      placeholder: f.name === "email" ? "platform-admin@example.invalid" : f.placeholder,
+      placeholder: f.name === "username" ? labels.usernamePlaceholder : f.placeholder,
+      helpText: f.name === "username" ? labels.usernameHelp : f.helpText,
     })),
     [labels]
   );

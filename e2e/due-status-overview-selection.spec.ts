@@ -19,7 +19,7 @@ test.describe("Due Status Overview - Selection and Filtering", () => {
     console.log('Page contains "Due Status":', pageContent?.includes('Due Status'));
 
     // Check if we're redirected to login
-    const isLoginPage = await page.locator('input[name="email"]').isVisible().catch(() => false);
+    const isLoginPage = await page.locator('input[name="username"]').isVisible().catch(() => false);
     console.log('Is on login page:', isLoginPage);
 
     // Check if we're on the due-status page

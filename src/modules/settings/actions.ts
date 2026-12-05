@@ -989,6 +989,12 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
 
   const input = parsed.data;
 
+  // The mobile number is how staff sign in, so it is required.
+  if (!input.phone) {
+    const m = await getMobileText();
+    return { error: m.errMobileRequired, fieldErrors: { phone: m.errMobileRequired } };
+  }
+
   if (input.phone) {
     const forms = storedForms(input.phone);
     const conflict = await prisma.member.findFirst({
@@ -1013,7 +1019,13 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
         throw new Error(`STAFF_LIMIT_EXCEEDED:${limitCheck.limit}`);
       }
 
-      let account = await tx.user.findUnique({ where: { email: input.email } });
+      // The person's existing login: found by mobile number first, then email.
+      const byPhone = await findUserByMobile(tx, input.phone);
+      let account = byPhone
+        ? await tx.user.findUnique({ where: { id: byPhone.id } })
+        : input.email
+          ? await tx.user.findFirst({ where: { email: { equals: input.email, mode: "insensitive" } } })
+          : null;
       // A mobile number identifies one login only.
       if (input.phone && (await findUserByMobile(tx, input.phone, account?.id))) throw new Error("PHONE_TAKEN");
       if (!account) {
@@ -1021,7 +1033,7 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
         account = await tx.user.create({
           data: {
             name: input.name,
-            email: input.email,
+            email: input.email ?? null,
             passwordHash: await (await import("@/lib/auth")).hashPassword(input.password),
             phone: input.phone ?? null,
             upiId: input.upiId ?? null,

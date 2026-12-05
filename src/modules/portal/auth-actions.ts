@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { createSession, destroySession } from "@/lib/auth";
-import { checkLogin } from "@/lib/login";
+import { checkLogin, isThrottled, loginIdFrom, loginWhere, recordFailedLogin } from "@/lib/login";
+import { mobileText } from "@/i18n/mobile";
 import { passwordText } from "@/i18n/password";
 import { isLocale } from "@/i18n/config";
 import { loginSchema } from "@/lib/validation";
@@ -19,29 +20,38 @@ export type PortalLoginState = { error?: string; redirect?: string } | undefined
  * Only works for users who have a Member profile linked (memberProfiles.length > 0).
  */
 export async function portalLoginAction(_prev: PortalLoginState, formData: FormData): Promise<PortalLoginState> {
-  const parsed = loginSchema.safeParse({
-    email: formData.get("email"),
-    password: formData.get("password"),
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid credentials" };
-  }
-
-  const { email, password } = parsed.data;
   const cookieStore = await cookies();
   const localeValue = cookieStore.get(LOCALE_COOKIE)?.value;
-  const p = passwordText(isLocale(localeValue) ? localeValue : "hi");
+  const locale = isLocale(localeValue) ? localeValue : "hi";
+  const p = passwordText(locale);
+  const m = mobileText(locale);
 
-  const user = await prisma.user.findUnique({
-    where: { email },
+  const parsed = loginSchema.safeParse({ username: loginIdFrom(formData), password: formData.get("password") });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? p.loginInvalid };
+  }
+  const { username, password } = parsed.data;
+
+  // Too many failures from this address: stop before looking anything up.
+  if (await isThrottled()) return { error: m.errTooMany };
+
+  // The mobile number is the login; an email still works for those who have one.
+  const where = loginWhere(username);
+  if (!where) return { error: m.errLoginId };
+
+  const matches = await prisma.user.findMany({
+    where,
     include: {
       memberships: { include: { masjid: true } },
       memberProfiles: { include: { masjid: true } },
     },
+    take: 2,
   });
+  const user = matches.length === 1 ? matches[0] : null;
 
   const check = await checkLogin(user, password);
   if (!check.ok) {
+    if (check.reason !== "expired") await recordFailedLogin();
     if (check.reason === "locked") return { error: p.errLocked };
     if (check.reason === "expired") return { error: p.loginExpired };
     return { error: p.loginInvalid };

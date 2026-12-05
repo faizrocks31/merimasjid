@@ -37,6 +37,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
+import { normalizeMobile } from "../src/lib/phone";
 import { DEFAULT_EXPENSE_CATEGORIES, ROLES } from "../src/lib/constants";
 import { SUBSCRIPTION_PLANS } from "../src/lib/subscription-plans";
 import { nextMemberNumber } from "../src/lib/receipts/numbering";
@@ -98,13 +99,27 @@ function optional(name: string, fallback: string): string {
  * the password so the configured environment variable stays authoritative.
  * Never creates a second row for the same email — `email` is unique.
  */
-async function upsertUser(email: string, name: string, password: string) {
+async function upsertUser(email: string, name: string, password: string, rawPhone?: string) {
   const passwordHash = await bcrypt.hash(password, 12);
   const existing = await prisma.user.findUnique({ where: { email } });
 
+  // The mobile number is the login. Set only when given, valid, and not
+  // already the login of someone else.
+  let phone: string | undefined;
+  if (rawPhone && rawPhone.trim()) {
+    const n = normalizeMobile(rawPhone);
+    if (!n) throw new Error(`Seed: "${rawPhone}" is not a valid 10-digit mobile number.`);
+    const holder = await prisma.user.findFirst({ where: { phone: { in: [n, `+91${n}`] } }, select: { id: true } });
+    if (holder && holder.id !== existing?.id) {
+      console.warn(`! Mobile ******${n.slice(-4)} already belongs to another login; not set for ${email}.`);
+    } else {
+      phone = n;
+    }
+  }
+
   if (!existing) {
     const created = await prisma.user.create({
-      data: { name, email, passwordHash, status: "ACTIVE" },
+      data: { name, email, passwordHash, status: "ACTIVE", ...(phone ? { phone } : {}) },
     });
     console.log(`✓ Created user: ${email}`);
     return { id: created.id, created: true };
@@ -112,7 +127,7 @@ async function upsertUser(email: string, name: string, password: string) {
 
   await prisma.user.update({
     where: { id: existing.id },
-    data: { name, passwordHash, status: "ACTIVE" },
+    data: { name, passwordHash, status: "ACTIVE", ...(phone ? { phone } : {}) },
   });
   console.log(`• User already exists, credentials refreshed: ${email}`);
   return { id: existing.id, created: false };
@@ -555,11 +570,11 @@ async function main() {
   console.log(`• Expense categories ready (${DEFAULT_EXPENSE_CATEGORIES.length})`);
 
   // 2. Account A — Super Admin (platform level).
-  const superAdmin = await upsertUser(superAdminEmail, superAdminName, superAdminPassword);
+  const superAdmin = await upsertUser(superAdminEmail, superAdminName, superAdminPassword, process.env.SEED_SUPER_ADMIN_PHONE);
   await ensureMembership(masjid.id, superAdmin.id, ROLES.SUPER_ADMIN, masjid.name);
 
   // 3. Account B — Local Masjid Admin, bound to this one masjid only.
-  const localAdmin = await upsertUser(localAdminEmail, localAdminName, localAdminPassword);
+  const localAdmin = await upsertUser(localAdminEmail, localAdminName, localAdminPassword, process.env.SEED_LOCAL_ADMIN_PHONE);
   await removeForeignMemberships(localAdmin.id, masjid.id);
   await ensureMembership(masjid.id, localAdmin.id, ROLES.ADMIN, masjid.name);
 

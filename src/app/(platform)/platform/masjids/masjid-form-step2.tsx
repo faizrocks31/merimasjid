@@ -48,11 +48,11 @@ export function PlatformMasjidStep2Form({ masjidId, t }: { masjidId: string; t: 
       </FormField>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label={t.adminEmail} htmlFor="adminEmail" error={err("adminEmail")}>
-          <Input id="adminEmail" name="adminEmail" type="email" required autoComplete="off" autoCapitalize="none" placeholder="admin@example.com" aria-invalid={!!fe.adminEmail} />
-        </FormField>
         <FormField label={t.adminPhone} htmlFor="adminPhone" error={err("adminPhone")}>
           <Input id="adminPhone" name="adminPhone" type="tel" inputMode="numeric" required autoComplete="off" placeholder="98765 43210" aria-invalid={!!fe.adminPhone} />
+        </FormField>
+        <FormField label={t.adminEmail} htmlFor="adminEmail" error={err("adminEmail")}>
+          <Input id="adminEmail" name="adminEmail" type="email" autoComplete="off" autoCapitalize="none" placeholder="admin@example.com" aria-invalid={!!fe.adminEmail} />
         </FormField>
       </div>
 

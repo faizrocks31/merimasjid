@@ -8,19 +8,20 @@ import { getFormFields, getZodSchema, validateForm, loginSchema } from "@/lib/va
  * diverge.
  */
 describe("validation-registry single source of truth", () => {
-  it("exposes login entity with email and password fields", () => {
+  it("exposes login entity with username (mobile number) and password fields", () => {
     const fields = getFormFields("login");
     const names = fields.map((f) => f.name).sort();
-    expect(names).toEqual(["email", "password"]);
+    expect(names).toEqual(["password", "username"]);
   });
 
-  it("login fields have correct types from COMMON_RULES", () => {
+  it("login fields have the right types", () => {
     const fields = getFormFields("login");
-    const email = fields.find((f) => f.name === "email")!;
+    const username = fields.find((f) => f.name === "username")!;
     const password = fields.find((f) => f.name === "password")!;
 
-    expect(email.type).toBe("email");
-    expect(email.required).toBe(true);
+    // Plain text, so either a mobile number or an email can be typed.
+    expect(username.type).toBe("text");
+    expect(username.required).toBe(true);
     expect(password.type).toBe("password");
     expect(password.required).toBe(true);
   });
@@ -28,15 +29,15 @@ describe("validation-registry single source of truth", () => {
   it("getZodSchema returns the same schema used by validateForm", () => {
     const schema = getZodSchema("login");
     expect(schema).toBeDefined();
-    expect(schema.safeParse({ email: "a@b.com", password: "secret123" }).success).toBe(true);
+    expect(schema.safeParse({ username: "9876543210", password: "secret123" }).success).toBe(true);
   });
 
   it("validateForm produces the same result as the schema directly", () => {
     const formData = new FormData();
-    formData.append("email", "admin@masjid.local");
+    formData.append("username", "9876543210");
     formData.append("password", "password123");
 
-    const direct = loginSchema.safeParse({ email: "admin@masjid.local", password: "password123" });
+    const direct = loginSchema.safeParse({ username: "9876543210", password: "password123" });
     const viaRegistry = validateForm("login", formData);
 
     expect(viaRegistry.success).toBe(direct.success);
@@ -45,19 +46,19 @@ describe("validation-registry single source of truth", () => {
     }
   });
 
-  it("rejects invalid email via registry", () => {
+  it("rejects an empty username via registry", () => {
     const formData = new FormData();
-    formData.append("email", "not-an-email");
+    formData.append("username", "");
     formData.append("password", "password123");
 
     const result = validateForm("login", formData);
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0].path).toContain("email");
+    expect(result.error?.issues[0].path).toContain("username");
   });
 
   it("rejects empty password via registry", () => {
     const formData = new FormData();
-    formData.append("email", "admin@masjid.local");
+    formData.append("username", "9876543210");
     formData.append("password", "");
 
     const result = validateForm("login", formData);
