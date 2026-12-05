@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import type { Translator } from "@/i18n";
 import type { Locale } from "@/i18n/config";
 import { UserMenu } from "@/components/layout/user-menu";
+import { mobileText, roleLabels } from "@/i18n/mobile";
 import { LocaleSwitcher } from "@/components/layout/locale-switcher";
 import { Logo } from "@/components/logo";
 import { PortalNav } from "@/app/(portal)/portal-nav";
@@ -32,7 +33,15 @@ export function PortalShell({
           </Link>
           <div className="flex shrink-0 items-center gap-1.5">
             <LocaleSwitcher current={locale} label={t("language")} compact />
-            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} changePasswordLabel={passwordText(locale).changeVoluntary} />
+            <UserMenu
+              name={user.name}
+              role={user.role}
+              signOutLabel={t("signOut")}
+              changePasswordLabel={passwordText(locale).changeVoluntary}
+              otherPlaces={user.places.filter((p) => !(p.masjidId === user.masjidId && p.role === user.role))}
+              switchLabel={mobileText(locale).switchTitle}
+              roleLabels={roleLabels(mobileText(locale))}
+            />
           </div>
         </div>
         <PortalNav

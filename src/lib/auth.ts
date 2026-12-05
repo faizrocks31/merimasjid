@@ -100,7 +100,15 @@ export type CurrentUser = {
   } | null;
   memberId: string | null;
   subscription: EffectiveSubscription | null;
+  /**
+   * Every place this login can work in: a staff role in a masjid, or member
+   * of a masjid. One mobile number is one login, so a person in two masjids
+   * switches between them instead of signing in twice.
+   */
+  places: Place[];
 };
+
+export type Place = { masjidId: string; masjidName: string; role: Role };
 
 /**
  * Resolves the signed-in user and re-validates their membership against the
@@ -119,7 +127,7 @@ async function loadCurrentUser(): Promise<CurrentUser | null> {
     where: { id: session.userId },
     include: {
       memberships: { include: { masjid: true } },
-      memberProfiles: true,
+      memberProfiles: { include: { masjid: true } },
     },
   });
   if (!user || user.status !== "ACTIVE") return null;
@@ -135,51 +143,58 @@ async function loadCurrentUser(): Promise<CurrentUser | null> {
   const activeMemberships = user.memberships.filter(
     (m) => m.status === "ACTIVE" && m.masjid.deletedAt === null,
   );
-  const membership =
-    activeMemberships.find((m) => m.masjidId === session.masjidId) ??
-    activeMemberships.find((m) => m.masjid.status === "ACTIVE") ??
-    activeMemberships[0] ??
-    null;
+  const liveProfiles = user.memberProfiles.filter((p) => p.masjid.deletedAt === null);
+
+  const places: Place[] = [
+    ...activeMemberships.map((m) => ({ masjidId: m.masjidId, masjidName: m.masjid.name, role: m.role as Role })),
+    ...liveProfiles.map((p) => ({ masjidId: p.masjidId, masjidName: p.masjid.name, role: ROLES.MEMBER as Role })),
+  ];
 
   const isPlatformAdmin = activeMemberships.some((m) => m.role === ROLES.SUPER_ADMIN);
 
+  // The member view of a masjid: chosen on purpose (role MEMBER in the
+  // session, e.g. after switching), or the only kind of access this login has.
+  const chosenProfile =
+    session.role === ROLES.MEMBER ? liveProfiles.find((p) => p.masjidId === session.masjidId) : undefined;
+
+  const membership = chosenProfile
+    ? null
+    : (activeMemberships.find((m) => m.masjidId === session.masjidId) ??
+      activeMemberships.find((m) => m.masjid.status === "ACTIVE") ??
+      activeMemberships[0] ??
+      null);
+
   if (!membership) {
-    // A member-portal-only account.
-    if (user.memberProfiles.length > 0) {
-      const profile = user.memberProfiles[0];
-      const masjid = await prisma.masjid.findFirst({
-        where: { id: profile.masjidId, deletedAt: null },
-      });
-      if (!masjid) return null;
-      const subscription = await getEffectiveSubscription(masjid.id);
-      return {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: ROLES.MEMBER,
-        masjidId: profile.masjidId,
-        isPlatformAdmin: false,
-        mustChangePassword: user.mustChangePassword,
-        masjid: masjid
-          ? {
-              id: masjid.id,
-              name: masjid.name,
-              slug: masjid.slug,
-              receiptPrefix: masjid.receiptPrefix,
-              financialYearStartMonth: masjid.financialYearStartMonth,
-              status: masjid.status,
-              subscriptionStatus: masjid.subscriptionStatus,
-              subscriptionEndsAt: masjid.subscriptionEndsAt,
-              maxMembers: masjid.maxMembers,
-              maxStaff: masjid.maxStaff,
-              maxCategories: masjid.maxCategories,
-            }
-          : null,
-        memberId: profile.id,
-        subscription,
-      };
-    }
-    return null;
+    // A member-portal account (or the member view of a staff login).
+    const profile = chosenProfile ?? liveProfiles.find((p) => p.masjidId === session.masjidId) ?? liveProfiles[0];
+    if (!profile) return null;
+    const masjid = profile.masjid;
+    const subscription = await getEffectiveSubscription(masjid.id);
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: ROLES.MEMBER,
+      masjidId: profile.masjidId,
+      isPlatformAdmin: false,
+      mustChangePassword: user.mustChangePassword,
+      masjid: {
+        id: masjid.id,
+        name: masjid.name,
+        slug: masjid.slug,
+        receiptPrefix: masjid.receiptPrefix,
+        financialYearStartMonth: masjid.financialYearStartMonth,
+        status: masjid.status,
+        subscriptionStatus: masjid.subscriptionStatus,
+        subscriptionEndsAt: masjid.subscriptionEndsAt,
+        maxMembers: masjid.maxMembers,
+        maxStaff: masjid.maxStaff,
+        maxCategories: masjid.maxCategories,
+      },
+      memberId: profile.id,
+      subscription,
+      places,
+    };
   }
 
   const m = membership.masjid;
@@ -208,8 +223,9 @@ async function loadCurrentUser(): Promise<CurrentUser | null> {
       maxStaff: m.maxStaff,
       maxCategories: m.maxCategories,
     },
-    memberId: user.memberProfiles.find((p) => p.masjidId === m.id)?.id ?? null,
+    memberId: liveProfiles.find((p) => p.masjidId === m.id)?.id ?? null,
     subscription,
+    places,
   };
 }
 
