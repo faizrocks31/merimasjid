@@ -14,8 +14,8 @@ type Tab = "pending" | "paid" | "all";
 
 export default async function PortalDuesPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { user, member } = await requirePortalMember();
-  const { t } = await getDictionary();
-  const summary = await portalSummary(member.id, user.masjidId!);
+  const { t, locale } = await getDictionary();
+  const summary = await portalSummary(member.id, user.masjidId!, locale);
   const sp = await searchParams;
   const tab: Tab = sp.tab === "paid" || sp.tab === "all" ? sp.tab : "pending";
 
@@ -99,10 +99,14 @@ export default async function PortalDuesPage({ searchParams }: { searchParams: P
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="min-w-0 text-[15px] font-bold leading-snug">{p.plan?.collectionDefinition?.name ?? p.collectionDefinition?.name ?? "—"}</p>
+                      <p className="min-w-0 text-[15px] font-bold leading-snug">{p.title}</p>
                       <PeriodStatusBadge status={p.status} />
                     </div>
-                    <p className="num text-[13px] text-[var(--ink-muted)]">{formatDate(p.periodStart)} – {formatDate(p.periodEnd)}</p>
+                    {p.periodLabel ? (
+                      <p className="num block text-sm font-semibold text-[var(--ink)]">{p.periodLabel}</p>
+                    ) : (
+                      <p className="num text-[13px] text-[var(--ink-muted)]">{formatDate(p.periodStart)} – {formatDate(p.periodEnd)}</p>
+                    )}
                     <p className="num text-[13px] text-[var(--ink-muted)]">{t("dueDate")}: {formatDate(p.dueDate)}</p>
                   </div>
                 </div>

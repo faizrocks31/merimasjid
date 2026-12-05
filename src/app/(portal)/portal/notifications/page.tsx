@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 
 export default async function PortalNotificationsPage() {
   const { user, member } = await requirePortalMember();
-  const { t } = await getDictionary();
-  const notifications = await getMemberNotificationsUI(member.id, user.masjidId!);
+  const { t, locale } = await getDictionary();
+  const notifications = await getMemberNotificationsUI(member.id, user.masjidId!, locale);
   const unreadCount = await getUnreadNotificationCount(member.id, user.masjidId!);
 
   return (
@@ -41,6 +41,8 @@ export default async function PortalNotificationsPage() {
             noNotifications: t("portalNoNotifications"),
             noNotificationsDesc: t("portalNoNotificationsDesc"),
             unread: t("portalUnread"),
+            purpose: t("purpose"),
+            receiptNo: t("receiptNo"),
           }}
         />
       </div>

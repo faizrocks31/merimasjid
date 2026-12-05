@@ -40,3 +40,13 @@ export function buildPaymentNotificationText(view: ReturnType<typeof buildReceip
     .filter((line) => line !== null)
     .join("\n");
 }
+
+/**
+ * Receipt number inside a stored "payment received" text. Covers today's
+ * Hindi text ("रसीद नंबर: R-1") and the older English one ("Receipt: <code>R-1</code>").
+ */
+export function receiptNoFromText(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const m = text.match(/(?:रसीद नंबर|Receipt(?: no\.?)?)\s*:\s*(?:<code>)?\s*([^\s<]+)/i);
+  return m ? m[1] : null;
+}
