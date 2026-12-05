@@ -16,7 +16,7 @@ export default async function StaffPage() {
 
   const memberships = await prisma.masjidUser.findMany({
     where: { masjidId: user.masjidId! },
-    include: { user: { select: { id: true, name: true, email: true, lastLoginAt: true, status: true } } },
+    include: { user: { select: { id: true, name: true, email: true, phone: true, lastLoginAt: true, status: true } } },
     orderBy: { createdAt: "asc" },
   });
 
@@ -69,6 +69,7 @@ export default async function StaffPage() {
         id: m.user.id,
         name: m.user.name,
         email: m.user.email,
+        phone: m.user.phone,
         lastLoginAt: m.user.lastLoginAt?.toISOString() ?? null,
       },
       role: m.role,

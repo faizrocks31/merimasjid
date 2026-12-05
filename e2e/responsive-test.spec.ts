@@ -12,7 +12,7 @@ const VIEWPORTS = [
 
 async function login(page: any) {
   await page.goto(`${BASE_URL}/login`);
-  await page.fill('input[name="email"]', 'localadmin@gmail.com');
+  await page.fill('input[name="username"]', 'localadmin@gmail.com');
   await page.fill('input[name="password"]', 'admin123');
   await page.click('button[type="submit"]');
   await page.waitForURL('**/dashboard');

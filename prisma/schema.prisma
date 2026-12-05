@@ -69,7 +69,9 @@ model Masjid {
 model User {
   id              String            @id @default(cuid())
   name            String
-  email           String            @unique
+  // Optional since login moved to the mobile number; still a second way in.
+  email           String?           @unique
+  // The login name: 10 digits, one login per number (see src/lib/phone.ts).
   phone           String?           @unique
   passwordHash    String
   // First-password policy: a password handed out by the masjid (the mobile
@@ -537,6 +539,16 @@ model Reversal {
   reversalPayment   Payment? @relation("ReversalPayment", fields: [reversalPaymentId], references: [id])
 
   @@index([masjidId])
+}
+
+/// Failed sign-ins per client address, so nobody can try thousands of mobile
+/// numbers or passwords from one place. The key is a hash, never the address.
+model LoginThrottle {
+  key          String    @id
+  failures     Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
 }
 
 model AuditLog {

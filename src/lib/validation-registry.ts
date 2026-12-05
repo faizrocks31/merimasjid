@@ -190,15 +190,17 @@ export const VALIDATION_RULES = {
 
     staff: {
       name: { rule: "name", required: true, max: 120 },
-      email: { rule: "email", required: true },
+      // The mobile number is the login; email is optional.
+      phone: { rule: "phone", required: true },
+      email: { rule: "email", required: false },
       password: { rule: "password", required: false },
       role: { type: "enum", values: ["ADMIN", "COLLECTOR", "AUDITOR"], required: true },
-      phone: { type: "phone", required: false },
       upiId: { rule: "upiId", required: false },
     },
 
     login: {
-      email: { rule: "email", required: true },
+      // The mobile number (an email also works). Plain text, so "@" can be typed.
+      username: { type: "string", required: true, label: "Mobile number", max: 100 },
       // `rule: "password"` gives the right input type; `min: 1` overrides the
       // rule's 8-char policy — login only checks that a password was entered.
       password: { rule: "password", required: true, min: 1 },
@@ -471,7 +473,8 @@ const expenseCategoryShape = {
 
 const staffShape = {
   name: z.string().trim().min(1, "Name required").max(120).refine((v) => /^[\p{L}\p{M}\s.\-'']+$/u.test(v), "Only letters, spaces, dots, hyphens, apostrophes"),
-  email: z.string().trim().toLowerCase().email("Valid email"),
+  // Optional: the mobile number is the login.
+  email: z.string().trim().toLowerCase().email("Valid email").optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
   password: z.string().min(8, "Password min 8 chars").max(100).optional().or(z.literal("")).transform((v) => (v === "" ? undefined : v)),
   role: z.enum(["ADMIN", "COLLECTOR", "AUDITOR"]),
   // Stored as 10 digits, like every other number (it used to be "+91…").
@@ -528,7 +531,8 @@ export const changePasswordSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Valid email required"),
+  // A mobile number or an email; src/lib/login.ts works out which.
+  username: z.string().trim().min(1, "Mobile number required").max(200),
   password: z.string().min(1, "Password required"),
 });
 

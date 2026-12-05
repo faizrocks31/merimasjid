@@ -305,8 +305,8 @@ export async function createMasjidStep2Action(
 
   const fieldErrors: Record<string, PlatformKey> = {};
   if (!adminName) fieldErrors.adminName = "errRequired";
-  if (!adminEmail) fieldErrors.adminEmail = "errRequired";
-  else if (!EMAIL_RE.test(adminEmail)) fieldErrors.adminEmail = "errEmail";
+  // The mobile number is the login; the email is optional.
+  if (adminEmail && !EMAIL_RE.test(adminEmail)) fieldErrors.adminEmail = "errEmail";
   const adminPhone = normalizeMobile(rawPhone);
   if (!rawPhone) fieldErrors.adminPhone = "errRequired";
   else if (!adminPhone) fieldErrors.adminPhone = "errPhone";
@@ -322,7 +322,7 @@ export async function createMasjidStep2Action(
 
   // Email and mobile identify a login, so they must be unique across all users.
   const [existingEmail, existingPhone] = await Promise.all([
-    prisma.user.findFirst({ where: { email: { equals: adminEmail, mode: "insensitive" } }, select: { id: true } }),
+    adminEmail ? prisma.user.findFirst({ where: { email: { equals: adminEmail, mode: "insensitive" } }, select: { id: true } }) : null,
     findUserByMobile(prisma, adminPhone),
   ]);
   if (existingEmail) return { error: "This email is already registered.", code: "errEmailTaken", fieldErrors: { adminEmail: "errEmailTaken" } };
@@ -331,7 +331,7 @@ export async function createMasjidStep2Action(
   try {
     await prisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
-        data: { name: adminName, email: adminEmail, phone: adminPhone, passwordHash: await hashPassword(password) },
+        data: { name: adminName, email: adminEmail || null, phone: adminPhone, passwordHash: await hashPassword(password) },
       });
       await tx.masjidUser.create({
         data: { masjidId, userId: createdUser.id, role: "ADMIN", status: "ACTIVE", joinedAt: new Date() },

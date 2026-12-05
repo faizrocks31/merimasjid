@@ -129,7 +129,7 @@ interface SettingsPageClientProps {
   }[];
   staffMembers: {
     id: string;
-    user: { id: string; name: string; email: string; lastLoginAt: string | null };
+    user: { id: string; name: string; email: string | null; lastLoginAt: string | null };
     role: string;
     status: "ACTIVE" | "INACTIVE";
     isSelf: boolean;

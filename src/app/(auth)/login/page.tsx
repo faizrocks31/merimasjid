@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { getDictionary } from "@/i18n";
+import { mobileText } from "@/i18n/mobile";
 import { LoginForm } from "./login-form";
 
 export default async function LoginPage() {
@@ -13,11 +14,14 @@ export default async function LoginPage() {
   }
 
   const { locale, t } = await getDictionary();
+  const m = mobileText(locale);
 
   const labels: Record<string, string> = {
     appName: t("appName"),
     signIn: t("signIn"),
-    email: t("email"),
+    username: m.loginLabel,
+    usernamePlaceholder: m.loginPlaceholder,
+    usernameHelp: m.loginHelp,
     password: t("password"),
     loading: t("loading"),
     back: t("back"),

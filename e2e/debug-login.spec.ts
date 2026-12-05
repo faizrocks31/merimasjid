@@ -26,7 +26,7 @@ test('debug login', async ({ page }) => {
   console.log('Form HTML:', formHTML);
 
   // Check inputs
-  const emailInput = page.locator('input[name="email"]');
+  const emailInput = page.locator('input[name="username"]');
   const passwordInput = page.locator('input[name="password"]');
   console.log('Email input type:', await emailInput.getAttribute('type'));
   console.log('Password input type:', await passwordInput.getAttribute('type'));

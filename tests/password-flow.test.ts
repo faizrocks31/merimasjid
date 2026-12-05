@@ -178,7 +178,7 @@ describe("30-day deadline", () => {
     expect(right?.error).toMatch(/30 days/);
 
     const wrong = await portalLoginAction(undefined, form({ email: memberEmail, password: "not-the-password" }));
-    expect(wrong?.error).toBe("Invalid email or password.");
+    expect(wrong?.error).toBe("Mobile number or password is wrong.");
   });
 
   it("ends a session that was already open", async () => {
@@ -205,7 +205,7 @@ describe("five wrong passwords", () => {
   it("lock for 15 minutes, even for the right password", async () => {
     for (let i = 0; i < 4; i++) {
       const r = await portalLoginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
-      expect(r?.error).toBe("Invalid email or password.");
+      expect(r?.error).toBe("Mobile number or password is wrong.");
     }
     const fifth = await portalLoginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
     expect(fifth?.error).toMatch(/15 minutes/);
@@ -225,12 +225,22 @@ describe("changing the password", () => {
     await signIn(memberUserId, masjidId, ROLES.MEMBER);
   });
 
-  it("refuses a wrong current password, a short one, the same one, the mobile number and a mismatch", async () => {
-    const f = (o: Record<string, string>) => form({ currentPassword: memberPhone, newPassword: GOOD, confirmPassword: GOOD, ...o });
-    expect((await changePasswordAction(undefined, f({ currentPassword: "nope-nope" })))?.error).toMatch(/not correct/);
+  it("does not ask for the first password again, but refuses a short one, the same one, the mobile number and a mismatch", async () => {
+    const f = (o: Record<string, string>) => form({ newPassword: GOOD, confirmPassword: GOOD, ...o });
+    // Right after signing in with the first password, the current password is not asked.
+    expect((await changePasswordAction(undefined, f({ currentPassword: "nope-nope" })))?.error).toBeUndefined();
+    await resetMember();
     expect((await changePasswordAction(undefined, f({ newPassword: "short", confirmPassword: "short" })))?.error).toMatch(/8 characters/);
     expect((await changePasswordAction(undefined, f({ newPassword: memberPhone, confirmPassword: memberPhone })))?.error).toMatch(/different|mobile/);
     expect((await changePasswordAction(undefined, f({ confirmPassword: "something-else-1" })))?.error).toMatch(/do not match/);
+  });
+
+  it("asks for the current password on a later, voluntary change", async () => {
+    await prisma.user.update({ where: { id: memberUserId }, data: { mustChangePassword: false, passwordHash: await bcrypt.hash("older-password-1", 4) } });
+    const res = await changePasswordAction(undefined, form({ currentPassword: "nope-nope", newPassword: GOOD, confirmPassword: GOOD }));
+    expect(res?.error).toMatch(/not correct/);
+    await prisma.user.update({ where: { id: memberUserId }, data: { failedLoginCount: 0, lockedUntil: null } });
+    await resetMember();
   });
 
   it("saves the new password, lifts the requirement and records an audit entry without the password", async () => {
@@ -252,7 +262,7 @@ describe("changing the password", () => {
 });
 
 describe("a masjid admin resets a member", () => {
-  it("puts the password back to the mobile number and the 30 days start again", async () => {
+  it("makes a new system password for this member, returns it once with a WhatsApp message, and the 30 days start again", async () => {
     await prisma.user.update({
       where: { id: memberUserId },
       data: { mustChangePassword: false, passwordHash: await bcrypt.hash(GOOD, 4), lockedUntil: new Date(Date.now() + DAY), failedLoginCount: 3 },
@@ -260,10 +270,16 @@ describe("a masjid admin resets a member", () => {
     await signIn(adminId, masjidId, ROLES.ADMIN);
     const res = await resetMemberPasswordAction(memberId);
     expect(res.ok).toBe(true);
-    expect(res.message).toContain("Test Member");
+    const password = res.share!.password;
+    expect(password).toMatch(/^[a-z]{4}-\d{4}$/);
+    expect(res.share!.text).toContain(memberPhone);
+    expect(res.share!.text).toContain(password);
+    expect(res.share!.text).toContain("/portal/login");
+    expect(res.share!.whatsappUrl).toBe(`https://wa.me/91${memberPhone}?text=${encodeURIComponent(res.share!.text)}`);
 
     const row = await prisma.user.findUniqueOrThrow({ where: { id: memberUserId } });
-    expect(await bcrypt.compare(memberPhone, row.passwordHash)).toBe(true);
+    expect(await bcrypt.compare(password, row.passwordHash)).toBe(true);
+    expect(await bcrypt.compare(memberPhone, row.passwordHash)).toBe(false);
     expect(row.mustChangePassword).toBe(true);
     expect(row.lockedUntil).toBeNull();
     expect(row.failedLoginCount).toBe(0);
@@ -271,12 +287,17 @@ describe("a masjid admin resets a member", () => {
 
     const audit = await prisma.auditLog.findFirst({ where: { masjidId, action: "member.password_reset", entityId: memberId } });
     expect(audit).not.toBeNull();
-    expect(JSON.stringify(audit)).not.toContain(memberPhone);
+    expect(JSON.stringify(audit)).not.toContain(password);
+
+    // Every press makes a different password.
+    const again = await resetMemberPasswordAction(memberId);
+    expect(again.share!.password).not.toBe(password);
 
     // A member locked out for missing the deadline can sign in again.
     signOut();
-    const login = await portalLoginAction(undefined, form({ email: memberEmail, password: memberPhone }));
+    const login = await portalLoginAction(undefined, form({ username: memberPhone, password: again.share!.password }));
     expect(login).toEqual({ redirect: "/change-password" });
+    await resetMember();
   });
 
   it("is refused for a collector, for an admin of another masjid, and for staff who are also members", async () => {
@@ -296,12 +317,18 @@ describe("a masjid admin resets a member", () => {
     }
   });
 
-  it("is refused when the member has no mobile number or no login", async () => {
+  it("makes the login for a member with a number but no login, and refuses one with no number", async () => {
     await signIn(adminId, masjidId, ROLES.ADMIN);
     const noLogin = await prisma.member.create({
       data: { masjidId, memberNo: `PW2-${suffix}`, fullName: "No Login", phone: "9111100099", status: "ACTIVE", joinDate: new Date() },
     });
-    expect((await resetMemberPasswordAction(noLogin.id)).error).toMatch(/no login/i);
+    const res = await resetMemberPasswordAction(noLogin.id);
+    expect(res.ok).toBe(true);
+    const made = await prisma.member.findUniqueOrThrow({ where: { id: noLogin.id }, include: { user: true } });
+    expect(made.user?.phone).toBe("9111100099");
+    expect(await bcrypt.compare(res.share!.password, made.user!.passwordHash)).toBe(true);
+    await prisma.member.update({ where: { id: noLogin.id }, data: { userId: null } });
+    await prisma.user.delete({ where: { id: made.userId! } });
 
     await prisma.member.update({ where: { id: memberId }, data: { phone: null } });
     try {
@@ -309,8 +336,7 @@ describe("a masjid admin resets a member", () => {
     } finally {
       await prisma.member.update({ where: { id: memberId }, data: { phone: memberPhone } });
     }
-  });
-});
+  });});
 
 describe("the platform admin resets a masjid admin", () => {
   it("resets an admin of any masjid to their mobile number", async () => {

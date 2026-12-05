@@ -19,7 +19,8 @@ export function PortalLoginForm({ locale: initialLocale, labels }: { locale: Loc
     () => getFormFields("login").map((f) => ({
       ...f,
       label: labels[f.name] ?? f.label,
-      placeholder: f.name === "email" ? "member@example.com" : f.placeholder,
+      placeholder: f.name === "username" ? labels.usernamePlaceholder : f.placeholder,
+      helpText: f.name === "username" ? labels.usernameHelp : f.helpText,
     })),
     [labels]
   );

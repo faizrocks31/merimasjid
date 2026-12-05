@@ -64,7 +64,9 @@ export default async function MembersPage({
       joinDate: m.joinDate.toISOString().split("T")[0],
       outstanding,
       password: !m.user || (m.userId && staffIds.has(m.userId)) ? ("none" as const) : passwordStatus(m.user),
-      canReset: Boolean(m.user && m.phone && !(m.userId && staffIds.has(m.userId))),
+      // A member with a mobile number can be sent a password; one without a
+      // login yet gets it made then. No number, no portal.
+      canReset: Boolean(m.phone && !(m.userId && staffIds.has(m.userId))),
     };
   });
 
@@ -116,6 +118,20 @@ export default async function MembersPage({
             resetConfirm: pw.resetConfirm,
             resetCancel: pw.resetCancel,
             errGeneric: pw.errGeneric,
+          },
+          send: {
+            sendPassword: pw.sendPassword,
+            sendTitle: pw.sendTitle,
+            sendBody: pw.sendBody,
+            sendConfirm: pw.sendConfirm,
+            sendDone: pw.sendDone,
+            sendHint: pw.sendHint,
+            sendWhatsapp: pw.sendWhatsapp,
+            sendCopy: pw.sendCopy,
+            sendCopied: pw.sendCopied,
+            sendClose: pw.sendClose,
+            sendUsername: pw.sendUsername,
+            sendPasswordLabel: pw.sendPasswordLabel,
           },
         }}
         initialStatusFilter={status ?? ""}

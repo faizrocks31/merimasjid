@@ -33,3 +33,15 @@ export function maskMobile(mobile: string | null | undefined): string {
   const n = normalizeMobile(mobile) ?? String(mobile ?? "").replace(/\D/g, "");
   return n.length >= 4 ? `******${n.slice(-4)}` : "(blank)";
 }
+
+/**
+ * What a person typed in the login box: a mobile number (the normal case) or,
+ * for people who still use it, an email address.
+ */
+export function parseLoginId(raw: string | null | undefined): { mobile: string } | { email: string } | null {
+  const v = String(raw ?? "").trim();
+  if (!v) return null;
+  if (v.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? { email: v.toLowerCase() } : null;
+  const mobile = normalizeMobile(v);
+  return mobile ? { mobile } : null;
+}

@@ -12,7 +12,8 @@ interface StaffMember {
   user: {
     id: string;
     name: string;
-    email: string;
+    email: string | null;
+    phone?: string | null;
     lastLoginAt: string | null;
   };
   role: string;
@@ -61,7 +62,7 @@ export function StaffList({ members, labels, roleLabels, readOnly = false }: Sta
                   {m.status === "ACTIVE" ? labels.active : labels.inactive}
                 </Badge>
               </div>
-              <p className="truncate text-[11px] text-[var(--ink-muted)]">{m.user.email}</p>
+              <p className="truncate text-[11px] text-[var(--ink-muted)]">{[m.user.phone, m.user.email].filter(Boolean).join(" · ")}</p>
               <p className="num text-[11px] text-[var(--ink-muted)]">
                 {m.user.lastLoginAt ? `${labels.lastSignIn}: ${new Date(m.user.lastLoginAt).toLocaleDateString()}` : labels.neverSignedIn}
               </p>

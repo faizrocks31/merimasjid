@@ -191,8 +191,7 @@ export default async function MasjidDetailPage({ params }: { params: Promise<{ i
                   <div className="min-w-0">
                     <p className="font-medium text-[var(--ink)]">{mu.user.name}</p>
                     <p className="truncate text-xs text-[var(--ink-muted)]">
-                      {mu.user.email}
-                      {mu.user.phone ? ` · ${mu.user.phone}` : ""}
+                      {[mu.user.phone, mu.user.email].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)]">

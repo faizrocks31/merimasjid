@@ -7,6 +7,12 @@ const en = {
   errNumberTaken: "This mobile number is already saved on member #{no} ({name}) of this masjid.",
   errAltSameAsPrimary: "The alternate mobile number cannot be the same as the primary number.",
   errLoginTaken: "This mobile number is already used for another login.",
+  loginLabel: "Mobile number",
+  loginPlaceholder: "10-digit mobile number",
+  loginHelp: "You can also use your email if you have one.",
+  errLoginId: "Enter your 10-digit mobile number.",
+  errTooMany: "Too many wrong attempts from this device. Please try again after 15 minutes.",
+  errMobileRequired: "Mobile number is required. It is used to sign in.",
 };
 
 const hi: typeof en = {
@@ -14,6 +20,12 @@ const hi: typeof en = {
   errNumberTaken: "यह मोबाइल नंबर इस मस्जिद के मेंबर #{no} ({name}) पर पहले से सेव है।",
   errAltSameAsPrimary: "दूसरा मोबाइल नंबर पहले नंबर जैसा नहीं हो सकता।",
   errLoginTaken: "यह मोबाइल नंबर किसी दूसरे लॉग-इन में पहले से इस्तेमाल हो रहा है।",
+  loginLabel: "मोबाइल नंबर",
+  loginPlaceholder: "10 अंकों का मोबाइल नंबर",
+  loginHelp: "चाहें तो अपना ईमेल भी डाल सकते हैं।",
+  errLoginId: "अपना 10 अंकों का मोबाइल नंबर डालें।",
+  errTooMany: "इस डिवाइस से बहुत बार गलत कोशिश हुई। 15 मिनट बाद फिर कोशिश करें।",
+  errMobileRequired: "मोबाइल नंबर ज़रूरी है। इसी से लॉग-इन होता है।",
 };
 
 const ur: typeof en = {
@@ -21,6 +33,12 @@ const ur: typeof en = {
   errNumberTaken: "یہ موبائل نمبر اس مسجد کے ممبر #{no} ({name}) پر پہلے سے محفوظ ہے۔",
   errAltSameAsPrimary: "دوسرا موبائل نمبر پہلے نمبر جیسا نہیں ہو سکتا۔",
   errLoginTaken: "یہ موبائل نمبر کسی دوسرے لاگ اِن میں پہلے سے استعمال ہو رہا ہے۔",
+  loginLabel: "موبائل نمبر",
+  loginPlaceholder: "10 ہندسوں کا موبائل نمبر",
+  loginHelp: "چاہیں تو اپنا ای میل بھی لکھ سکتے ہیں۔",
+  errLoginId: "اپنا 10 ہندسوں کا موبائل نمبر لکھیں۔",
+  errTooMany: "اس ڈیوائس سے بہت بار غلط کوشش ہوئی۔ 15 منٹ بعد دوبارہ کوشش کریں۔",
+  errMobileRequired: "موبائل نمبر ضروری ہے۔ اسی سے لاگ اِن ہوتا ہے۔",
 };
 
 export type MobileKey = keyof typeof en;

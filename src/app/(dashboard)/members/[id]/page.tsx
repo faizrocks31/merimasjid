@@ -13,6 +13,12 @@ import { getPendingDues } from "@/modules/dues/pending";
 import { whatsappReminderLink } from "@/modules/dues/reminder";
 import { buildCategoryText } from "@/modules/receipts/period-label";
 import { eventNamesForDues } from "@/modules/events/events";
+import { readCredentialFlash } from "@/lib/credential-flash";
+import { buildLoginShare } from "@/modules/members/login-share";
+import { appBaseUrl } from "@/lib/app-url";
+import { normalizeMobile } from "@/lib/phone";
+import { getPasswordText } from "@/i18n/password";
+import { NewLoginNotice } from "./new-login-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +50,15 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   const masjid = await prisma.masjid.findUnique({ where: { id: user.masjidId! }, select: { name: true } });
   const reminderLink = pending ? whatsappReminderLink(pending, masjid?.name ?? "") : null;
 
+  // A login made just now for this member: its password, shown once to send.
+  const newPassword = await readCredentialFlash(member.id);
+  const newMobile = normalizeMobile(member.user?.phone ?? member.phone);
+  const newLogin =
+    newPassword && newMobile
+      ? buildLoginShare({ name: member.fullName, masjidName: masjid?.name ?? "", mobile: newMobile, password: newPassword, appUrl: await appBaseUrl() })
+      : null;
+  const { p: pw } = await getPasswordText();
+
   // Each due in plain words: "Monthly Chanda: जनवरी 2026", "Milad-un-Nabi 2027" or an event's name.
   const eventNames = await eventNamesForDues(
     user.masjidId!,
@@ -65,6 +80,26 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
 
   return (
     <>
+      {newLogin ? (
+        <NewLoginNotice
+          name={member.fullName}
+          share={newLogin}
+          labels={{
+            sendPassword: pw.sendPassword,
+            sendTitle: pw.sendTitle,
+            sendBody: pw.sendBody,
+            sendConfirm: pw.sendConfirm,
+            sendDone: pw.sendDone,
+            sendHint: pw.sendHint,
+            sendWhatsapp: pw.sendWhatsapp,
+            sendCopy: pw.sendCopy,
+            sendCopied: pw.sendCopied,
+            sendClose: pw.sendClose,
+            sendUsername: pw.sendUsername,
+            sendPasswordLabel: pw.sendPasswordLabel,
+          }}
+        />
+      ) : null}
       <div className="mb-4">
         <Link href="/members" className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]">
           <ArrowLeft className="h-3.5 w-3.5" /> {t("members")}
