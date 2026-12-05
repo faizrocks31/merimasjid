@@ -41,9 +41,11 @@ interface DefinitionLike {
   memberAssignment: string;
   dueGeneration: string;
   settlementPolicy: string;
-  defaultDueDay?: number | null;
-  defaultGraceDays?: number | null;
 }
+
+/** Day of the month every generated due falls on, and grace days after it. */
+export const DEFAULT_DUE_DAY = 10;
+export const DEFAULT_GRACE_DAYS = 0;
 
 interface MemberLike {
   id: string;
@@ -406,9 +408,10 @@ export async function generateDuesForCategory(
 
   // Build periods for the date range
   const horizon = options.endDate;
-  // Use defaultDueDay and defaultGraceDays from definition if available, otherwise defaults
-  const defaultDueDay = definition.defaultDueDay ?? 10;
-  const defaultGraceDays = definition.defaultGraceDays ?? 0;
+  // A collection has no due-day setting of its own (no such column): every
+  // due falls on DEFAULT_DUE_DAY with no grace days.
+  const defaultDueDay = DEFAULT_DUE_DAY;
+  const defaultGraceDays = DEFAULT_GRACE_DAYS;
   const periods = buildAllPeriods(definition, horizon, defaultDueDay, defaultGraceDays, options.startDate);
 
 
@@ -824,8 +827,8 @@ export async function previewDuesGeneration(
   }
 
   const horizon = endDate;
-  const defaultDueDay = definition.defaultDueDay ?? 10;
-  const defaultGraceDays = definition.defaultGraceDays ?? 0;
+  const defaultDueDay = DEFAULT_DUE_DAY;
+  const defaultGraceDays = DEFAULT_GRACE_DAYS;
   const periods = buildAllPeriods(definition, horizon, defaultDueDay, defaultGraceDays);
   const filteredPeriods = periods.filter(p =>
     p.periodStart >= startDate && p.periodStart <= endDate

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { UserMinus, UserCheck } from "lucide-react";
 import { setStaffStatusAction } from "@/modules/staff/actions";
 import { updateStaffRoleAction } from "@/modules/settings/actions";
-import { Badge, Button, Select } from "@/components/ui";
+import { Badge, Button, SimpleSelect } from "@/components/ui";
 
 interface StaffMember {
   id: string;
@@ -74,7 +74,7 @@ export function StaffList({ members, labels, roleLabels, readOnly = false }: Sta
                 {m.role !== "SUPER_ADMIN" && !m.isSelf && (
                   <form action={updateStaffRoleAction} className="flex items-center gap-1.5 flex-col sm:flex-row w-full sm:w-auto">
                     <input type="hidden" name="membershipId" value={m.id} />
-                    <Select
+                    <SimpleSelect
                       name="role"
                       defaultValue={m.role}
                       className="h-8 w-full sm:w-40 text-xs"
@@ -84,7 +84,7 @@ export function StaffList({ members, labels, roleLabels, readOnly = false }: Sta
                       <option value="ADMIN">{labels.roleAdmin}</option>
                       <option value="COLLECTOR">{labels.roleCollector}</option>
                       <option value="AUDITOR">{labels.roleAuditor}</option>
-                    </Select>
+                    </SimpleSelect>
                     <Button type="submit" size="sm" variant="secondary" disabled={pending} className="w-full sm:w-auto">
                       {labels.save}
                     </Button>

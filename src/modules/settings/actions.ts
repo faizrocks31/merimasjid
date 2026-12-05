@@ -46,14 +46,9 @@ export async function updateSettingsAction(_prev: SettingsState, formData: FormD
     receiptPrefix: String(formData.get("receiptPrefix") ?? "").toUpperCase(),
     financialYearStartMonth: Number(formData.get("financialYearStartMonth") ?? 4),
     receiptFooter: String(formData.get("receiptFooter") ?? ""),
-    // Prayer times
-    fajrTime: String(formData.get("fajrTime") ?? ""),
-    sunriseTime: String(formData.get("sunriseTime") ?? ""),
-    dhuhrTime: String(formData.get("dhuhrTime") ?? ""),
-    asrTime: String(formData.get("asrTime") ?? ""),
-    maghribTime: String(formData.get("maghribTime") ?? ""),
-    ishaTime: String(formData.get("ishaTime") ?? ""),
-    jummahTime: String(formData.get("jummahTime") ?? ""),
+    // Prayer times are NOT part of this form: they have their own tab and
+    // updatePrayerTimesAction. Writing them here set every time to null on
+    // each profile save, and the member portal then hid its prayer card.
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid settings" };
 
@@ -63,12 +58,6 @@ export async function updateSettingsAction(_prev: SettingsState, formData: FormD
     await prisma.$transaction(async (tx) => {
       const before = await tx.masjid.findUnique({ where: { id: user.masjidId! } });
 
-      // Check if any prayer time field changed
-      const prayerTimeFields = ["fajrTime", "sunriseTime", "dhuhrTime", "asrTime", "maghribTime", "ishaTime", "jummahTime"] as const;
-      const prayerTimesChanged = prayerTimeFields.some(
-        (field) => (input[field] ?? null) !== (before?.[field] ?? null)
-      );
-
       const updateData: Record<string, unknown> = {
         name: input.name,
         address: input.address ?? null,
@@ -77,19 +66,7 @@ export async function updateSettingsAction(_prev: SettingsState, formData: FormD
         receiptPrefix: input.receiptPrefix,
         financialYearStartMonth: input.financialYearStartMonth,
         receiptFooter: input.receiptFooter ?? null,
-        // Prayer times
-        fajrTime: input.fajrTime ?? null,
-        sunriseTime: input.sunriseTime ?? null,
-        dhuhrTime: input.dhuhrTime ?? null,
-        asrTime: input.asrTime ?? null,
-        maghribTime: input.maghribTime ?? null,
-        ishaTime: input.ishaTime ?? null,
-        jummahTime: input.jummahTime ?? null,
       };
-
-      if (prayerTimesChanged) {
-        updateData.prayerTimesUpdatedAt = new Date();
-      }
 
       await tx.masjid.update({
         where: { id: user.masjidId! },
