@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useTransition, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Save, Edit, Trash2, X, MessageCircle, MoonStar, Sunrise, Sun, CloudSun, Sunset, Moon } from "lucide-react";
+import { Plus, Save, Edit, Trash2, X, MessageCircle, MoonStar, Sunrise, Sun, CloudSun, Sunset, Moon, History } from "lucide-react";
 import {
   createExpenseCategoryAction,
   updateExpenseCategoryAction,
@@ -314,8 +314,11 @@ export function PrayerTimesForm({
         <p className="text-[11px] text-[var(--ink-muted)] mb-4">{labels.prayerTimeFormat}</p>
 
         {lastUpdated && (
-          <p className="text-[11px] text-[var(--ink-muted)] mb-4">
-            {labels.prayerTimesLastUpdated.replace("{date}", lastUpdated.date).replace("{time}", lastUpdated.time)}
+          <p className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[15px] font-semibold leading-snug text-amber-900 shadow-sm">
+            <History className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {labels.prayerTimesLastUpdated.replace("{date}", lastUpdated.date).replace("{time}", lastUpdated.time)}
+            </span>
           </p>
         )}
 
