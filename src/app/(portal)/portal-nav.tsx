@@ -37,11 +37,16 @@ export function PortalNav({ labels }: { labels: Record<string, string> }) {
         })}
       </nav>
       <style>{`
-        .qibla-flip{transform-style:preserve-3d;animation:qiblaFlip 6s ease-in-out infinite}
-        .qibla-face{backface-visibility:hidden;-webkit-backface-visibility:hidden}
-        .qibla-back{transform:rotateY(180deg)}
-        @keyframes qiblaFlip{0%,40%{transform:rotateY(0)}50%,90%{transform:rotateY(180deg)}100%{transform:rotateY(360deg)}}
-        @media (prefers-reduced-motion: reduce){.qibla-flip{animation:none}}
+        /* Card flip done with 2D scaleX + swap: works on every phone, incl. old Android/WebView where
+           preserve-3d / backface-visibility are missing or buggy (the 3D version did not flip there). */
+        .qibla-flip{position:relative}
+        .qibla-face{-webkit-animation:qiblaFront 6s ease-in-out infinite;animation:qiblaFront 6s ease-in-out infinite}
+        .qibla-back{opacity:0;-webkit-animation-name:qiblaBack;animation-name:qiblaBack}
+        @-webkit-keyframes qiblaFront{0%,40%{-webkit-transform:scaleX(1);opacity:1}45%{-webkit-transform:scaleX(0);opacity:1}45.1%,94.9%{-webkit-transform:scaleX(0);opacity:0}95%{-webkit-transform:scaleX(0);opacity:1}100%{-webkit-transform:scaleX(1);opacity:1}}
+        @keyframes qiblaFront{0%,40%{transform:scaleX(1);opacity:1}45%{transform:scaleX(0);opacity:1}45.1%,94.9%{transform:scaleX(0);opacity:0}95%{transform:scaleX(0);opacity:1}100%{transform:scaleX(1);opacity:1}}
+        @-webkit-keyframes qiblaBack{0%,44.9%{-webkit-transform:scaleX(0);opacity:0}45%{-webkit-transform:scaleX(0);opacity:1}50%,90%{-webkit-transform:scaleX(1);opacity:1}95%{-webkit-transform:scaleX(0);opacity:1}95.1%,100%{-webkit-transform:scaleX(0);opacity:0}}
+        @keyframes qiblaBack{0%,44.9%{transform:scaleX(0);opacity:0}45%{transform:scaleX(0);opacity:1}50%,90%{transform:scaleX(1);opacity:1}95%{transform:scaleX(0);opacity:1}95.1%,100%{transform:scaleX(0);opacity:0}}
+        @media (prefers-reduced-motion: reduce){.qibla-face{-webkit-animation:none;animation:none}.qibla-back{display:none}}
       `}</style>
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-tile)] bg-[var(--surface-card)] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] lg:hidden" aria-label="Portal">
         <div className="mx-auto flex max-w-lg items-end">
