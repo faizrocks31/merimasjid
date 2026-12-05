@@ -86,7 +86,7 @@ export function ResetPasswordButton({
           setAsking(true);
         }}
         disabled={pending}
-        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)] disabled:opacity-50"
+        className="inline-flex h-10 items-center sm:h-8 gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)] disabled:opacity-50"
       >
         <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
         {sendLabels?.sendPassword ?? labels.resetPassword}

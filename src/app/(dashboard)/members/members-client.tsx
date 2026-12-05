@@ -81,15 +81,17 @@ function MemberSearch({
 }) {
   return (
     <div className="relative">
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted)]" aria-hidden="true" />
+      <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted)]" aria-hidden="true" />
       <input
-        type="text"
+        type="search"
+        inputMode="search"
+        enterKeyHint="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
         className={cn(
-          "w-full rounded-lg border border-[var(--border-subtle)] bg-white pl-10 pr-10 py-2.5 text-base text-[var(--ink)] placeholder:text-[#9aa69f] focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-soft)] h-11",
+          "w-full rounded-lg border border-[var(--border-subtle)] bg-white ps-10 pe-12 py-2.5 text-base text-[var(--ink)] placeholder:text-[#9aa69f] focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-soft)] h-11",
         )}
         autoComplete="off"
       />
@@ -97,7 +99,7 @@ function MemberSearch({
         <button
           type="button"
           onClick={() => onChange("")}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--danger)]"
+          className="absolute end-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--danger)]"
           aria-label="Clear search"
         >
           <X className="h-4 w-4" />
@@ -211,8 +213,8 @@ export function MembersPageClient({
       />
 
       <Card className="mb-4">
-        <div className="flex flex-wrap items-end gap-2 p-3">
-          <div className="relative min-w-56 flex-1 w-64">
+        <div className="grid gap-2 p-3 sm:flex sm:flex-wrap sm:items-end">
+          <div className="relative min-w-0 sm:min-w-56 sm:flex-1">
             <MemberSearch
               value={searchQuery}
               onChange={setSearchQuery}
@@ -223,7 +225,7 @@ export function MembersPageClient({
             value={statusFilter}
             onChange={(e) => handleStatusChange(e.target.value)}
             aria-label={labels.status}
-            className="h-10 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-sm"
+            className="h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-base sm:h-10 sm:w-auto sm:text-sm"
           >
             <option value="">{labels.status}: {labels.viewAll}</option>
             <option value="ACTIVE">{labels.active}</option>
@@ -246,7 +248,67 @@ export function MembersPageClient({
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Phones: one card per member, with the password actions inside */}
+          <ul className="divide-y divide-[var(--border-subtle)] md:hidden">
+            {paginatedMembers.map((m) => (
+              <li key={m.id} className="space-y-3 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link href={`/members/${m.id}`} className="block text-base font-semibold text-[var(--ink)] [overflow-wrap:anywhere] hover:text-[var(--brand)]">
+                      {m.fullName}
+                    </Link>
+                    <p className="num text-xs text-[var(--ink-muted)]">
+                      {m.memberNo}
+                      {m.fatherName ? <span className="[overflow-wrap:anywhere]"> · s/o {m.fatherName}</span> : null}
+                    </p>
+                  </div>
+                  <Badge tone={m.status === "ACTIVE" ? "success" : "neutral"}>{m.status === "ACTIVE" ? labels.active : m.status === "INACTIVE" ? labels.inactive : m.status}</Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div className="rounded-lg bg-[var(--surface)] px-3 py-2">
+                    <p className="text-[11px] text-[var(--ink-muted)]">{labels.phone}</p>
+                    {m.phone ? (
+                      <a href={`tel:${m.phone}`} className="num flex min-h-[28px] items-center font-medium text-[var(--brand)]">{m.phone}</a>
+                    ) : (
+                      <p className="num font-medium text-[var(--ink-muted)]">—</p>
+                    )}
+                  </div>
+                  <div className="rounded-lg bg-[var(--surface)] px-3 py-2">
+                    <p className="text-[11px] text-[var(--ink-muted)]">{labels.dues}</p>
+                    <p className={cn("num min-h-[28px] pt-0.5 font-semibold", m.outstanding > 0 ? "text-[var(--warning)]" : "text-[var(--ink-muted)]")}>
+                      {m.outstanding > 0 ? formatPaise(m.outstanding) : "—"}
+                    </p>
+                  </div>
+                </div>
+
+                {m.password !== "none" || (canReset && m.canReset) ? (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+                    <span className="text-xs text-[var(--ink-muted)]">{passwordLabels.column}</span>
+                    {m.password !== "none" ? (
+                      <Badge tone={m.password === "locked" ? "danger" : m.password === "notChanged" ? "warning" : "success"}>
+                        {passwordLabels[m.password]}
+                      </Badge>
+                    ) : null}
+                    {canReset && m.canReset ? (
+                      <div className="ms-auto">
+                        <ResetPasswordButton
+                          target={{ kind: "member", memberId: m.id }}
+                          name={m.fullName}
+                          labels={passwordLabels.reset}
+                          sendLabels={passwordLabels.send}
+                          className="items-start"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">
@@ -304,6 +366,7 @@ export function MembersPageClient({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
 
