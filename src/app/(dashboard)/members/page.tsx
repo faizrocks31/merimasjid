@@ -4,6 +4,9 @@ import { getDictionary } from "@/i18n";
 import { prisma } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { Button } from "@/components/ui";
+import { passwordText } from "@/i18n/password";
+import { passwordStatus } from "@/lib/password-policy";
+import { ROLES } from "@/lib/constants";
 import { MembersPageClient } from "./members-client";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +17,8 @@ export default async function MembersPage({
   searchParams: Promise<{ status?: string; page?: string; size?: string }>;
 }) {
   const user = await requireStaff();
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
+  const pw = passwordText(locale);
   const params = await searchParams;
   const status = params.status === "INACTIVE" ? "INACTIVE" : params.status === "ACTIVE" ? "ACTIVE" : undefined;
 
@@ -26,6 +30,7 @@ export default async function MembersPage({
       orderBy: { createdAt: "desc" },
       take: 2000,
       include: {
+        user: { select: { mustChangePassword: true, passwordResetAt: true, lockedUntil: true } },
         _count: { select: { payments: true } },
         duesPeriods: {
           where: { status: { in: ["PENDING", "PARTIAL"] } },
@@ -35,6 +40,13 @@ export default async function MembersPage({
     }),
     prisma.member.count({ where: { masjidId: user.masjidId!, status: "ACTIVE" } }),
   ]);
+  // Staff who are also members keep the password they chose; they are not reset here.
+  const staffIds = new Set(
+    (await prisma.masjidUser.findMany({
+      where: { userId: { in: members.map((m) => m.userId).filter((id): id is string => !!id) } },
+      select: { userId: true },
+    })).map((u) => u.userId),
+  );
 
   // Transform members for client component
   const memberOptions = members.map((m) => {
@@ -51,6 +63,8 @@ export default async function MembersPage({
       status: m.status,
       joinDate: m.joinDate.toISOString().split("T")[0],
       outstanding,
+      password: !m.user || (m.userId && staffIds.has(m.userId)) ? ("none" as const) : passwordStatus(m.user),
+      canReset: Boolean(m.user && m.phone && !(m.userId && staffIds.has(m.userId))),
     };
   });
 
@@ -88,6 +102,22 @@ export default async function MembersPage({
         initialMembers={memberOptions}
         total={total}
         canWrite={can(user.role, "member:write")}
+        canReset={user.role === ROLES.ADMIN}
+        passwordLabels={{
+          column: pw.passwordColumn,
+          notChanged: pw.statusNotChanged,
+          locked: pw.statusLocked,
+          changed: pw.statusChanged,
+          none: pw.statusNoLogin,
+          reset: {
+            resetPassword: pw.resetPassword,
+            resetTitle: pw.resetTitle,
+            resetBody: pw.resetBody,
+            resetConfirm: pw.resetConfirm,
+            resetCancel: pw.resetCancel,
+            errGeneric: pw.errGeneric,
+          },
+        }}
         initialStatusFilter={status ?? ""}
         initialPage={defaultPage}
         initialPageSize={defaultPageSize}

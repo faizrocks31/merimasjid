@@ -12,12 +12,16 @@ import { SUBSCRIPTION_PLANS, type SubscriptionPlanCode } from "@/lib/subscriptio
 import { createSubscriptionForMasjid, updateSubscription, cancelSubscription, reactivateSubscription, changePlan } from "@/lib/subscription";
 import { hashPassword } from "@/lib/auth";
 import type { PlatformKey } from "@/i18n/platform";
+import { cookies } from "next/headers";
+import { isLocale } from "@/i18n/config";
+import { fill, passwordText } from "@/i18n/password";
+import { resetToMobilePassword } from "@/lib/password-reset";
 
 /**
  * `error` is an English message (kept for logs and tests); `code` names the
  * platform dictionary entry the screen shows instead, in the admin's language.
  */
-export type MasjidActionState = { ok?: boolean; error?: string; code?: PlatformKey } | undefined;
+export type MasjidActionState = { ok?: boolean; error?: string; code?: PlatformKey; message?: string } | undefined;
 
 /** The platform owner: a SUPER_ADMIN membership on any masjid. */
 async function requirePlatformAdmin() {
@@ -100,6 +104,51 @@ export async function setMasjidStatusAction(formData: FormData): Promise<MasjidA
     console.error("setMasjidStatusAction failed", err);
     return { error: "Could not update masjid status.", code: "errGeneric" };
   }
+}
+
+/**
+ * The platform admin puts a masjid admin's password back to the admin's mobile
+ * number. The admin must create a new password at the next sign-in (within 30
+ * days), and any lock is cleared. Messages are Hindi or English only.
+ */
+export async function resetMasjidAdminPasswordAction(formData: FormData): Promise<MasjidActionState> {
+  const user = await requirePlatformAdmin();
+  const store = await cookies();
+  const value = store.get("masjid_locale")?.value;
+  const p = passwordText(value === "en" && isLocale(value) ? "en" : "hi");
+
+  const masjidId = String(formData.get("masjidId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  if (!masjidId || !userId || userId === user.id) return { error: p.errNotAllowed };
+
+  const membership = await prisma.masjidUser.findFirst({
+    where: { masjidId, userId, role: ROLES.ADMIN, status: "ACTIVE" },
+    select: { user: { select: { id: true, name: true, phone: true } } },
+  });
+  if (!membership) return { error: p.errNotAllowed };
+
+  const phone = (membership.user.phone ?? "").replace(/\D/g, "");
+  if (!phone) return { error: p.errNoPhone };
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await resetToMobilePassword(tx, membership.user.id, phone);
+      await writeAudit(tx, {
+        masjidId,
+        actorUserId: user.id,
+        action: "admin.password_reset",
+        entityType: "User",
+        entityId: membership.user.id,
+        metadata: { adminName: membership.user.name },
+      });
+    });
+  } catch (err) {
+    console.error("resetMasjidAdminPasswordAction failed", err);
+    return { error: p.errGeneric };
+  }
+
+  revalidatePath(`/platform/masjids/${masjidId}`);
+  return { ok: true, message: fill(p.resetDone, { name: membership.user.name }) };
 }
 
 /**

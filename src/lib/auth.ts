@@ -5,6 +5,7 @@ import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { ROLES, type Role } from "@/lib/constants";
+import { isFirstPasswordExpired } from "@/lib/password-policy";
 import { getEffectiveSubscription, type EffectiveSubscription, canPerformFinancialWrites } from "@/lib/subscription";
 
 const COOKIE_NAME = "masjid_session";
@@ -82,6 +83,8 @@ export type CurrentUser = {
   role: Role;
   masjidId: string | null;
   isPlatformAdmin: boolean;
+  /** A handed-out first password that has not been replaced yet. */
+  mustChangePassword: boolean;
   masjid: {
     id: string;
     name: string;
@@ -120,6 +123,9 @@ async function loadCurrentUser(): Promise<CurrentUser | null> {
     },
   });
   if (!user || user.status !== "ACTIVE") return null;
+  // A first password left unchanged for 30 days locks the account, even for a
+  // session that was already open.
+  if (isFirstPasswordExpired(user)) return null;
 
   // Platform admin is the SUPER_ADMIN membership on the masjid named as the
   // platform tenant; otherwise resolve the first active masjid membership.
@@ -153,6 +159,7 @@ async function loadCurrentUser(): Promise<CurrentUser | null> {
         role: ROLES.MEMBER,
         masjidId: profile.masjidId,
         isPlatformAdmin: false,
+        mustChangePassword: user.mustChangePassword,
         masjid: masjid
           ? {
               id: masjid.id,
@@ -187,6 +194,7 @@ async function loadCurrentUser(): Promise<CurrentUser | null> {
     role: membership.role as Role,
     masjidId: m.id,
     isPlatformAdmin,
+    mustChangePassword: user.mustChangePassword,
     masjid: {
       id: m.id,
       name: m.name,
@@ -216,6 +224,8 @@ export async function requireUser(): Promise<CurrentUser> {
 export async function requireStaff(): Promise<CurrentUser> {
   const user = await requireUser();
   if (user.role === ROLES.MEMBER || !user.masjidId) throw new Error("FORBIDDEN");
+  // Nothing opens until the handed-out first password has been replaced.
+  if (user.mustChangePassword) throw new Error("FORBIDDEN");
   if (user.masjid?.status === "SUSPENDED" && user.role !== ROLES.SUPER_ADMIN) {
     // Treat suspended masjid as a forbidden error for all non‑super‑admin staff
     throw new Error("FORBIDDEN");

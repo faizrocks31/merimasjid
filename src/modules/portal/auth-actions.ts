@@ -3,36 +3,15 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { createSession, destroySession, verifyPassword } from "@/lib/auth";
+import { createSession, destroySession } from "@/lib/auth";
+import { checkLogin } from "@/lib/login";
+import { passwordText } from "@/i18n/password";
+import { isLocale } from "@/i18n/config";
 import { loginSchema } from "@/lib/validation";
 import { ROLES } from "@/lib/constants";
 import { LOCALE_COOKIE } from "@/i18n";
 
 export type PortalLoginState = { error?: string; redirect?: string } | undefined;
-
-// Simple in-memory brute-force throttle for portal login
-const portalAttempts = new Map<string, { count: number; resetAt: number }>();
-const PORTAL_MAX_ATTEMPTS = 8;
-const PORTAL_WINDOW_MS = 10 * 60 * 1000;
-
-function portalThrottled(key: string): boolean {
-  const entry = portalAttempts.get(key);
-  if (!entry) return false;
-  if (Date.now() > entry.resetAt) {
-    portalAttempts.delete(key);
-    return false;
-  }
-  return entry.count >= PORTAL_MAX_ATTEMPTS;
-}
-
-function recordPortalFailure(key: string) {
-  const entry = portalAttempts.get(key);
-  if (!entry || Date.now() > entry.resetAt) {
-    portalAttempts.set(key, { count: 1, resetAt: Date.now() + PORTAL_WINDOW_MS });
-  } else {
-    entry.count++;
-  }
-}
 
 /**
  * Member portal login action.
@@ -49,9 +28,9 @@ export async function portalLoginAction(_prev: PortalLoginState, formData: FormD
   }
 
   const { email, password } = parsed.data;
-  if (portalThrottled(email)) {
-    return { error: "Too many attempts. Please wait a few minutes and try again." };
-  }
+  const cookieStore = await cookies();
+  const localeValue = cookieStore.get(LOCALE_COOKIE)?.value;
+  const p = passwordText(isLocale(localeValue) ? localeValue : "hi");
 
   const user = await prisma.user.findUnique({
     where: { email },
@@ -61,27 +40,20 @@ export async function portalLoginAction(_prev: PortalLoginState, formData: FormD
     },
   });
 
-  // Constant-ish response: always run a comparison so a missing user and a
-  // wrong password are not trivially distinguishable by timing.
-  const hash = user?.passwordHash ?? "$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinv";
-  const ok = await verifyPassword(password, hash);
-
-  if (!user || !ok || user.status !== "ACTIVE") {
-    recordPortalFailure(email);
-    return { error: "Invalid email or password." };
+  const check = await checkLogin(user, password);
+  if (!check.ok) {
+    if (check.reason === "locked") return { error: p.errLocked };
+    if (check.reason === "expired") return { error: p.loginExpired };
+    return { error: p.loginInvalid };
   }
+  if (!user) return { error: p.loginInvalid };
 
   // Must have a member profile to access the portal
   if (user.memberProfiles.length === 0) {
-    recordPortalFailure(email);
     return { error: "This account does not have member portal access. Please contact your masjid admin." };
   }
 
-  // Successful login – clear any throttling state
-  portalAttempts.delete(email);
-
   // Set default locale cookie to Hindi if not already set
-  const cookieStore = await cookies();
   if (!cookieStore.get(LOCALE_COOKIE)?.value) {
     cookieStore.set(LOCALE_COOKIE, "hi", {
       httpOnly: false,
@@ -109,6 +81,9 @@ export async function portalLoginAction(_prev: PortalLoginState, formData: FormD
     role: ROLES.MEMBER,
     isPlatformAdmin,
   });
+
+  // A handed-out first password must be replaced before anything else opens.
+  if (user.mustChangePassword) return { redirect: "/change-password" };
 
   // Redirect to member portal home
   return { redirect: "/portal" };

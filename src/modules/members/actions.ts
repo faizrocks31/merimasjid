@@ -12,6 +12,12 @@ import { nextMemberNumber } from "@/lib/receipts/numbering";
 import { writeAudit } from "@/modules/audit/write";
 import { hashPassword } from "@/lib/auth";
 import { checkLimit } from "@/lib/subscription";
+import { ROLES } from "@/lib/constants";
+import { resetToMobilePassword } from "@/lib/password-reset";
+import { cookies } from "next/headers";
+import { LOCALE_COOKIE } from "@/i18n";
+import { isLocale } from "@/i18n/config";
+import { fill, passwordText } from "@/i18n/password";
 
 export type MemberFormState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
 
@@ -116,6 +122,9 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
             email: portalEmail,
             passwordHash: await hashPassword(portalPhone),
             phone: portalPhone,
+            // The mobile number is the first password and must be replaced.
+            mustChangePassword: true,
+            passwordResetAt: new Date(),
           },
         });
         portalUserId = created.id;
@@ -240,7 +249,14 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
         const collision = await tx.user.findFirst({ where: { email: { equals: portalEmail, mode: "insensitive" } }, select: { id: true } });
         if (collision) throw new Error("PORTAL_EMAIL_TAKEN");
         const createdUser = await tx.user.create({
-          data: { name: input.fullName, email: portalEmail, phone: portalPhone, passwordHash: await hashPassword(portalPhone) },
+          data: {
+            name: input.fullName,
+            email: portalEmail,
+            phone: portalPhone,
+            passwordHash: await hashPassword(portalPhone),
+            mustChangePassword: true,
+            passwordResetAt: new Date(),
+          },
         });
         userId = createdUser.id;
       }
@@ -286,4 +302,53 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
     console.error("updateMemberAction failed", err);
     return { error: "Could not update the member." };
   }
+}
+
+export type ResetPasswordState = { ok?: boolean; message?: string; error?: string };
+
+/**
+ * A masjid admin puts a member's password back to the member's mobile number.
+ * The member must then create a new password at the next sign-in (within 30
+ * days) and any lock is cleared. Staff accounts are not reset from here.
+ */
+export async function resetMemberPasswordAction(memberId: string): Promise<ResetPasswordState> {
+  const user = await requireStaff();
+  const store = await cookies();
+  const value = store.get(LOCALE_COOKIE)?.value;
+  const p = passwordText(isLocale(value) ? value : "hi");
+
+  if (user.role !== ROLES.ADMIN) return { error: p.errNotAllowed };
+
+  const member = await prisma.member.findFirst({
+    where: { id: String(memberId), masjidId: user.masjidId! },
+    select: { id: true, fullName: true, phone: true, userId: true },
+  });
+  if (!member) return { error: p.errGeneric };
+  if (!member.userId) return { error: p.errNoLogin };
+
+  const phone = (member.phone ?? "").replace(/\D/g, "");
+  if (!phone) return { error: p.errNoPhone };
+
+  const isStaff = await prisma.masjidUser.count({ where: { userId: member.userId } });
+  if (isStaff > 0) return { error: p.errIsStaff };
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await resetToMobilePassword(tx, member.userId!, phone);
+      await writeAudit(tx, {
+        masjidId: user.masjidId,
+        actorUserId: user.id,
+        action: "member.password_reset",
+        entityType: "Member",
+        entityId: member.id,
+        metadata: { memberName: member.fullName },
+      });
+    });
+  } catch (err) {
+    console.error("resetMemberPasswordAction failed", err);
+    return { error: p.errGeneric };
+  }
+
+  revalidatePath("/members");
+  return { ok: true, message: fill(p.resetDone, { name: member.fullName }) };
 }

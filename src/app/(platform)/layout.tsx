@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { passwordText } from "@/i18n/password";
 import { getCurrentUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { getPlatformDictionary, PLATFORM_LOCALES } from "@/i18n/platform";
@@ -10,6 +11,7 @@ import { PlatformNav } from "./platform-nav";
 export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (user.mustChangePassword) redirect("/change-password");
   if (user.role !== ROLES.SUPER_ADMIN) redirect("/dashboard");
   if (!user.isPlatformAdmin) redirect("/login");
 
@@ -46,7 +48,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
             <span className="lg:hidden">
               <LocaleSwitcher current={locale} label="" compact locales={PLATFORM_LOCALES} />
             </span>
-            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} />
+            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} changePasswordLabel={passwordText(locale).changeVoluntary} />
           </div>
         </header>
 

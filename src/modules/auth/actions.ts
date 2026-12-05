@@ -3,37 +3,15 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
-import { createSession, destroySession, verifyPassword } from "@/lib/auth";
+import { createSession, destroySession } from "@/lib/auth";
+import { checkLogin } from "@/lib/login";
+import { passwordText } from "@/i18n/password";
 import { loginSchema } from "@/lib/validation";
 import { ROLES } from "@/lib/constants";
 import { LOCALE_COOKIE, translate } from "@/i18n";
 import { isLocale } from "@/i18n/config";
 
 export type LoginState = { error?: string; redirect?: string } | undefined;
-
-/** Simple in-memory brute-force throttle, adequate for a single local server. */
-const attempts = new Map<string, { count: number; resetAt: number }>();
-const MAX_ATTEMPTS = 8;
-const WINDOW_MS = 10 * 60 * 1000;
-
-function throttled(key: string): boolean {
-  const entry = attempts.get(key);
-  if (!entry) return false;
-  if (Date.now() > entry.resetAt) {
-    attempts.delete(key);
-    return false;
-  }
-  return entry.count >= MAX_ATTEMPTS;
-}
-
-function recordFailure(key: string) {
-  const entry = attempts.get(key);
-  if (!entry || Date.now() > entry.resetAt) {
-    attempts.set(key, { count: 1, resetAt: Date.now() + WINDOW_MS });
-  } else {
-    entry.count++;
-  }
-}
 
 export async function loginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const rawEmail = formData.get("email");
@@ -48,9 +26,9 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   }
 
   const { email, password } = parsed.data;
-  if (throttled(email)) {
-    return { error: "Too many attempts. Please wait a few minutes and try again." };
-  }
+  const cookieStore = await cookies();
+  const localeValue = cookieStore.get(LOCALE_COOKIE)?.value;
+  const p = passwordText(isLocale(localeValue) ? localeValue : "hi");
 
   const user = await prisma.user.findUnique({
     where: { email },
@@ -60,21 +38,17 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     },
   });
 
-  // Constant-ish response: always run a comparison so a missing user and a
-  // wrong password are not trivially distinguishable by timing.
-  const hash = user?.passwordHash ?? "$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinv";
-  const ok = await verifyPassword(password, hash);
-
-  if (!user || !ok || user.status !== "ACTIVE") {
-    recordFailure(email);
-    return { error: "Invalid email or password." };
+  const check = await checkLogin(user, password);
+  if (!check.ok) {
+    if (check.reason === "locked") return { error: p.errLocked };
+    if (check.reason === "expired") {
+      return { error: user && user.memberships.length > 0 ? p.loginExpiredAdmin : p.loginExpired };
+    }
+    return { error: p.loginInvalid };
   }
-
-  // Successful login – clear any throttling state
-  attempts.delete(email);
+  if (!user) return { error: p.loginInvalid };
 
   // Set default locale cookie to Hindi if not already set
-  const cookieStore = await cookies();
   if (!cookieStore.get(LOCALE_COOKIE)?.value) {
     cookieStore.set(LOCALE_COOKIE, "hi", {
       httpOnly: false,
@@ -91,8 +65,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   const activeMemberships = user.memberships.filter((m) => m.status === "ACTIVE" && m.masjid.deletedAt === null);
   if (activeMemberships.length === 0 && user.memberProfiles.length === 0 && user.memberships.some((m) => m.masjid.deletedAt !== null)) {
     // Say why, instead of signing them in to a session every page then rejects.
-    const value = cookieStore.get(LOCALE_COOKIE)?.value;
-    return { error: translate(isLocale(value) ? value : "hi", "masjidClosedLogin") };
+    return { error: translate(isLocale(localeValue) ? localeValue : "hi", "masjidClosedLogin") };
   }
   const membership =
     activeMemberships.find((m) => m.masjid.status === "ACTIVE") ?? activeMemberships[0] ?? null;
@@ -111,6 +84,9 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 
   // A platform super admin has no masjid-scoped work; send them to the tenant
   // management screen instead of an operational dashboard.
+  // A handed-out first password must be replaced before anything else opens.
+  if (user.mustChangePassword) return { redirect: "/change-password" };
+
   const redirectTo = isPlatformAdmin ? "/platform" : isMemberOnly ? "/portal" : "/dashboard";
 
   return { redirect: redirectTo };
