@@ -14,7 +14,7 @@ export default async function PortalQiblaPage() {
         <KaabaScene />
         <div className="absolute inset-x-0 bottom-0 p-4 text-center text-white" style={{ background: "linear-gradient(transparent, rgba(2,6,23,.85))" }}>
           <p className="text-xl font-bold">ٱلْكَعْبَة</p>
-          <p className="text-sm text-white/85">{locale === "en" ? "Masjid al-Haram, Makkah" : locale === "ur" ? "مسجد الحرام، مکہ" : "मस्जिद अल-हराम, मक्का"}</p>
+          <p className="text-sm text-white/85">{locale === "en" ? "Masjid al-Haram, Makkah" : locale === "ur" ? "مسجد الحرام، مکہ" : "मस्जिद अल हरम, मक्का"}</p>
         </div>
       </div>
       <QiblaCard locale={locale} />
