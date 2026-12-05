@@ -13,6 +13,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 export default async function ReceiptLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (user.mustChangePassword) redirect("/change-password");
 
   const { locale, t } = await getDictionary();
 

@@ -6,6 +6,9 @@ import { ROLES } from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import { getPlatformDictionary, pickStrings, MASJID_ACTION_KEYS } from "@/i18n/platform";
 import { Card, CardHeader, CardTitle, CardBody, Badge, Button } from "@/components/ui";
+import { passwordText } from "@/i18n/password";
+import { passwordStatus } from "@/lib/password-policy";
+import { ResetPasswordButton } from "@/components/reset-password-button";
 import { MasjidActions } from "../../platform-masjid-actions";
 import { planSummary, statusLabel, statusTone, formatDate } from "../../masjid-summary";
 
@@ -34,7 +37,14 @@ export default async function MasjidDetailPage({ params }: { params: Promise<{ i
       // The platform owner's own membership is not this masjid's staff.
       users: {
         where: { role: { not: ROLES.SUPER_ADMIN } },
-        include: { user: { select: { id: true, name: true, email: true, phone: true, lastLoginAt: true } } },
+        include: {
+          user: {
+            select: {
+              id: true, name: true, email: true, phone: true, lastLoginAt: true,
+              mustChangePassword: true, passwordResetAt: true, lockedUntil: true,
+            },
+          },
+        },
         orderBy: { createdAt: "asc" },
       },
     },
@@ -44,6 +54,15 @@ export default async function MasjidDetailPage({ params }: { params: Promise<{ i
   const plan = await planSummary(t, masjid.id);
   const deleted = masjid.deletedAt !== null;
   const hasAdmin = masjid.users.some((u) => u.role === "ADMIN" && u.status === "ACTIVE");
+  const pw = passwordText(locale);
+  const resetLabels = {
+    resetPassword: pw.resetPassword,
+    resetTitle: pw.resetTitle,
+    resetBody: pw.resetBody,
+    resetConfirm: pw.resetConfirm,
+    resetCancel: pw.resetCancel,
+    errGeneric: pw.errGeneric,
+  };
   const months = t("months").split(",");
   const daysLeft = daysUntil(plan.endsAt);
 
@@ -179,9 +198,21 @@ export default async function MasjidDetailPage({ params }: { params: Promise<{ i
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)]">
                     <Badge tone={mu.role === "ADMIN" ? "brand" : "neutral"}>{mu.role}</Badge>
                     {mu.status !== "ACTIVE" ? <Badge tone="neutral">{mu.status}</Badge> : null}
+                    {mu.role === "ADMIN" ? (
+                      <Badge tone={passwordStatus(mu.user) === "locked" ? "danger" : passwordStatus(mu.user) === "notChanged" ? "warning" : "success"}>
+                        {{ locked: pw.statusLocked, notChanged: pw.statusNotChanged, changed: pw.statusChanged }[passwordStatus(mu.user)]}
+                      </Badge>
+                    ) : null}
                     <span>
                       {t("colLastLogin")}: {mu.user.lastLoginAt ? formatDate(mu.user.lastLoginAt, locale) : t("never")}
                     </span>
+                    {mu.role === "ADMIN" && mu.status === "ACTIVE" && !deleted ? (
+                      <ResetPasswordButton
+                        target={{ kind: "admin", masjidId: masjid.id, userId: mu.user.id }}
+                        name={mu.user.name}
+                        labels={resetLabels}
+                      />
+                    ) : null}
                   </div>
                 </li>
               ))}

@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { Badge, Button, Card, EmptyState, PageHeader, Field } from "@/components/ui";
 import { formatDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
+import { ResetPasswordButton, type ResetLabels } from "@/components/reset-password-button";
 
 export type MemberOption = {
   id: string;
@@ -17,6 +18,17 @@ export type MemberOption = {
   status: string;
   joinDate: string;
   outstanding: number;
+  password: "none" | "locked" | "notChanged" | "changed";
+  canReset: boolean;
+};
+
+export type PasswordLabels = {
+  column: string;
+  notChanged: string;
+  locked: string;
+  changed: string;
+  none: string;
+  reset: ResetLabels;
 };
 
 export interface MembersPageClientProps {
@@ -45,6 +57,8 @@ export interface MembersPageClientProps {
   initialMembers: MemberOption[];
   total: number;
   canWrite: boolean;
+  canReset: boolean;
+  passwordLabels: PasswordLabels;
   initialSearchQuery?: string;
   initialStatusFilter?: string;
   initialPage?: number;
@@ -96,6 +110,8 @@ export function MembersPageClient({
   initialMembers,
   total,
   canWrite,
+  canReset,
+  passwordLabels,
   initialSearchQuery = "",
   initialStatusFilter = "",
   initialPage = 1,
@@ -237,6 +253,7 @@ export function MembersPageClient({
                   <th className="px-3 py-2 text-start font-medium">{labels.phone}</th>
                   <th className="hidden px-3 py-2 text-start font-medium sm:table-cell">{labels.date}</th>
                   <th className="px-3 py-2 text-end font-medium">{labels.dues}</th>
+                  <th className="px-3 py-2 text-start font-medium">{passwordLabels.column}</th>
                   <th className="px-4 py-2 text-end font-medium">{labels.status}</th>
                 </tr>
               </thead>
@@ -257,6 +274,25 @@ export function MembersPageClient({
                         <span className="font-medium text-[var(--warning)]">{formatPaise(m.outstanding)}</span>
                       ) : (
                         <span className="text-[var(--ink-muted)]">—</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {m.password === "none" ? (
+                        <span className="text-[var(--ink-muted)]">—</span>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={m.password === "locked" ? "danger" : m.password === "notChanged" ? "warning" : "success"}>
+                            {passwordLabels[m.password]}
+                          </Badge>
+                          {canReset && m.canReset ? (
+                            <ResetPasswordButton
+                              target={{ kind: "member", memberId: m.id }}
+                              name={m.fullName}
+                              labels={passwordLabels.reset}
+                              className="items-start"
+                            />
+                          ) : null}
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-end"><Badge tone={m.status === "ACTIVE" ? "success" : "neutral"}>{m.status === "ACTIVE" ? labels.active : m.status === "INACTIVE" ? labels.inactive : m.status}</Badge></td>

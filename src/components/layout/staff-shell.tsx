@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
+import { passwordText } from "@/i18n/password";
 import type { Translator } from "@/i18n";
 import type { Locale } from "@/i18n/config";
 import { SidebarNav, MobileNav } from "@/components/layout/nav";
@@ -74,7 +75,7 @@ export function StaffShell({
             <div className="lg:hidden">
               <LocaleSwitcher current={locale} label={t("language")} compact />
             </div>
-            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} />
+            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} changePasswordLabel={passwordText(locale).changeVoluntary} />
           </div>
         </header>
 

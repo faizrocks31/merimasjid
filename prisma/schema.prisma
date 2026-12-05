@@ -71,6 +71,13 @@ model User {
   email           String            @unique
   phone           String?           @unique
   passwordHash    String
+  // First-password policy: a password handed out by the masjid (the mobile
+  // number) must be changed at the first sign-in, within 30 days.
+  mustChangePassword Boolean        @default(false)
+  passwordResetAt    DateTime?
+  passwordChangedAt  DateTime?
+  failedLoginCount   Int            @default(0)
+  lockedUntil        DateTime?
   status          String            @default("ACTIVE")
   lastLoginAt     DateTime?
   createdAt       DateTime          @default(now())

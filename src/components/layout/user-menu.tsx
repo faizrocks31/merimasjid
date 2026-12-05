@@ -1,12 +1,22 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { LogOut, ChevronDown } from "lucide-react";
+import { LogOut, ChevronDown, KeyRound } from "lucide-react";
 import { logoutAction } from "@/modules/auth/actions";
 import { ROLE_LABELS } from "@/lib/constants";
 import { cn } from "@/lib/cn";
 
-export function UserMenu({ name, role, signOutLabel }: { name: string; role: string; signOutLabel: string }) {
+export function UserMenu({
+  name,
+  role,
+  signOutLabel,
+  changePasswordLabel,
+}: {
+  name: string;
+  role: string;
+  signOutLabel: string;
+  changePasswordLabel?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const initials = name
@@ -48,6 +58,15 @@ export function UserMenu({ name, role, signOutLabel }: { name: string; role: str
               <p className="truncate text-xs font-medium text-[var(--ink)]">{name}</p>
               <p className="text-[11px] text-[var(--ink-muted)]">{ROLE_LABELS[role] ?? role}</p>
             </div>
+            {changePasswordLabel ? (
+              <a
+                href="/change-password"
+                role="menuitem"
+                className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs text-[var(--ink)] hover:bg-[var(--surface)]"
+              >
+                <KeyRound className="h-3.5 w-3.5" /> {changePasswordLabel}
+              </a>
+            ) : null}
             <button
               type="button"
               role="menuitem"

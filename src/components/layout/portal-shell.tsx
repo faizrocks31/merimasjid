@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { passwordText } from "@/i18n/password";
 import { getCurrentUser } from "@/lib/auth";
 import type { Translator } from "@/i18n";
 import type { Locale } from "@/i18n/config";
@@ -31,7 +32,7 @@ export function PortalShell({
           </Link>
           <div className="flex items-center gap-2">
             <LocaleSwitcher current={locale} label={t("language")} compact />
-            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} />
+            <UserMenu name={user.name} role={user.role} signOutLabel={t("signOut")} changePasswordLabel={passwordText(locale).changeVoluntary} />
           </div>
         </div>
         <PortalNav
