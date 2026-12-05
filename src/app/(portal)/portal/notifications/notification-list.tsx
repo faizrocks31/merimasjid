@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { format } from "date-fns";
 import { Bell, CheckCircle, Clock, AlertCircle } from "lucide-react";
-import { Badge, Button } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { markNotificationReadAction, type NotificationState } from "@/modules/portal/notification-actions";
 
 type Labels = Record<string, string>;
@@ -38,63 +38,49 @@ export function NotificationList({
     );
   }
 
-  const getTemplateIcon = (template: string) => {
+  const meta = (template: string) => {
     switch (template) {
       case "payment_received":
-        return <CheckCircle className="h-5 w-5 text-[var(--success)]" />;
+        return { Icon: CheckCircle, tile: "bg-emerald-50 text-emerald-700", bar: "border-s-emerald-500", label: labels.paymentReceived };
       case "dues_reminder":
-        return <Clock className="h-5 w-5 text-[var(--warning)]" />;
+        return { Icon: Clock, tile: "bg-rose-50 text-rose-600", bar: "border-s-rose-500", label: labels.duesReminder };
       case "announcement":
-        return <AlertCircle className="h-5 w-5 text-[var(--brand)]" />;
+        return { Icon: AlertCircle, tile: "bg-sky-50 text-sky-700", bar: "border-s-sky-500", label: labels.announcement };
       case "expense_approved":
-        return <CheckCircle className="h-5 w-5 text-[var(--brand)]" />;
+        return { Icon: CheckCircle, tile: "bg-indigo-50 text-indigo-600", bar: "border-s-indigo-500", label: labels.expenseApproved };
       default:
-        return <Bell className="h-5 w-5 text-[var(--ink-muted)]" />;
-    }
-  };
-
-  const getTemplateLabel = (template: string) => {
-    switch (template) {
-      case "payment_received":
-        return labels.paymentReceived;
-      case "dues_reminder":
-        return labels.duesReminder;
-      case "announcement":
-        return labels.announcement;
-      case "expense_approved":
-        return labels.expenseApproved;
-      default:
-        return template;
+        return { Icon: Bell, tile: "bg-slate-100 text-slate-600", bar: "border-s-slate-400", label: template };
     }
   };
 
   return (
-    <ul className="divide-y divide-[var(--border-subtle)]">
+    <ul className="space-y-3">
       {notifications.map((n) => {
         const isUnread = !n.readAt;
+        const m = meta(n.template);
+        // Old messages were stored with Telegram HTML tags; show plain text.
+        const text = (n.body ?? n.title ?? "").replace(/<[^>]+>/g, "");
         return (
-          <li key={n.id} className={`p-4 flex items-start gap-3 ${isUnread ? "bg-[var(--surface)]" : ""}`}>
-            <div className="mt-0.5 shrink-0">{getTemplateIcon(n.template)}</div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <p className={`text-sm font-medium ${isUnread ? "font-semibold" : ""}`}>
-                  {getTemplateLabel(n.template)}
-                </p>
-                <span className="num text-[11px] text-[var(--ink-muted)]">
-                  {format(new Date(n.createdAt), "MMM d, yyyy h:mm a")}
-                </span>
+          <li key={n.id} className={`rounded-2xl border border-[var(--border-subtle)] border-s-4 bg-[var(--surface-raised)] p-3.5 shadow-sm ${m.bar} ${isUnread ? "ring-1 ring-[var(--brand-soft)]" : ""}`}>
+            <div className="flex items-start gap-3">
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${m.tile}`}><m.Icon className="h-5 w-5" /></span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 truncate text-[15px] font-bold">{m.label}</p>
+                  {isUnread && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" aria-label={labels.unread} />}
+                </div>
+                <p className="num text-[13px] text-[var(--ink-muted)]">{format(new Date(n.createdAt), "d MMM yyyy, h:mm a")}</p>
               </div>
-              <p className="mt-1 text-sm text-[var(--ink)] line-clamp-2">{n.body ?? n.title ?? "Notification"}</p>
             </div>
+            {text && <p className="mt-2.5 whitespace-pre-line break-words rounded-xl bg-[var(--surface)] px-3 py-2.5 text-[15px] leading-relaxed text-[var(--ink)]">{text}</p>}
             {isUnread && (
-              <form action={(fd) => markAsRead(fd)}>
+              <form action={(fd) => markAsRead(fd)} className="mt-2 flex justify-end">
                 <input type="hidden" name="notificationId" value={n.id} />
-                <Button type="submit" variant="ghost" size="sm" className="text-[11px]">
-                  {labels.markAsRead ?? labels.unread}
+                <Button type="submit" variant="ghost" size="sm" className="min-h-[44px] text-sm font-semibold text-[var(--brand)]">
+                  <CheckCircle className="h-4 w-4" /> {labels.markAsRead ?? labels.unread}
                 </Button>
               </form>
             )}
-            <Badge tone={n.status === "SENT" ? "success" : "danger"}>{n.status}</Badge>
           </li>
         );
       })}

@@ -1,6 +1,6 @@
 import { getDictionary } from "@/i18n";
 import { CheckCircle } from "lucide-react";
-import { Button, Card, CardHeader, CardTitle, PageHeader } from "@/components/ui";
+import { Button, PageHeader } from "@/components/ui";
 import { requirePortalMember } from "@/modules/portal/queries";
 import { getUnreadNotificationCount, getMemberNotificationsUI } from "@/modules/portal/notification-queries";
 import { markAllNotificationsReadActionDirect } from "@/modules/portal/notification-actions";
@@ -21,17 +21,14 @@ export default async function PortalNotificationsPage() {
         description={unreadCount > 0 ? `${unreadCount} ${t("portalUnread")}` : t("portalAllCaughtUp")}
       />
 
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle>{t("inAppNotifications")}</CardTitle>
-          {unreadCount > 0 && (
-            <form action={markAllNotificationsReadActionDirect}>
-              <Button type="submit" variant="ghost" size="sm">
-                <CheckCircle className="h-3.5 w-3.5" /> {t("portalMarkAllRead")}
-              </Button>
-            </form>
-          )}
-        </CardHeader>
+      {unreadCount > 0 && (
+        <form action={markAllNotificationsReadActionDirect} className="mb-3 flex justify-end">
+          <Button type="submit" variant="secondary" size="sm" className="min-h-[44px] text-sm">
+            <CheckCircle className="h-4 w-4" /> {t("portalMarkAllRead")}
+          </Button>
+        </form>
+      )}
+      <div>
         <NotificationList
           notifications={notifications}
           labels={{
@@ -46,7 +43,7 @@ export default async function PortalNotificationsPage() {
             unread: t("portalUnread"),
           }}
         />
-      </Card>
+      </div>
     </>
   );
 }

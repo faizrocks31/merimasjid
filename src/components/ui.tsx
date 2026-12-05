@@ -494,7 +494,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function StatCard({ label, value, sub, tone = "neutral" }: { label: string; value: string; sub?: string; tone?: BadgeTone }) {
+export function StatCard({ label, value, sub, tone = "neutral", valueClassName }: { label: string; value: string; sub?: string; tone?: BadgeTone; valueClassName?: string }) {
   const accent: Record<BadgeTone, string> = {
     neutral: "border-t-[var(--ink-muted)]",
     success: "border-t-[var(--success)]",
@@ -509,7 +509,7 @@ export function StatCard({ label, value, sub, tone = "neutral" }: { label: strin
     <Card className={cn("border-t-2", accent[tone])}>
       <div className="px-4 py-3.5">
         <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--ink-muted)]">{label}</p>
-        <p className="num mt-1.5 text-xl font-semibold text-[var(--ink)]">{value}</p>
+        <p className={cn("num mt-1.5 text-xl font-semibold text-[var(--ink)]", valueClassName)}>{value}</p>
         {sub ? <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">{sub}</p> : null}
       </div>
     </Card>
