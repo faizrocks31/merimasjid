@@ -11,7 +11,6 @@ import { prisma } from "@/lib/db";
 import { ROLES } from "@/lib/constants";
 import { getCurrentUser, requireStaff } from "@/lib/auth";
 import { loginAction } from "@/modules/auth/actions";
-import { portalLoginAction } from "@/modules/portal/auth-actions";
 import { changePasswordAction } from "@/modules/auth/password-actions";
 import { resetMemberPasswordAction } from "@/modules/members/actions";
 import { resetMasjidAdminPasswordAction } from "@/modules/platform/actions";
@@ -144,7 +143,7 @@ beforeEach(async () => {
 
 describe("first sign-in", () => {
   it("sends a member on their first password to the change-password screen", async () => {
-    const res = await portalLoginAction(undefined, form({ email: memberEmail, password: memberPhone }));
+    const res = await loginAction(undefined, form({ email: memberEmail, password: memberPhone }));
     expect(res).toEqual({ redirect: "/change-password" });
   });
 
@@ -174,10 +173,10 @@ describe("30-day deadline", () => {
   it("locks sign-in after 30 days, and only says so after the right password", async () => {
     await prisma.user.update({ where: { id: memberUserId }, data: { passwordResetAt: new Date(Date.now() - 31 * DAY) } });
 
-    const right = await portalLoginAction(undefined, form({ email: memberEmail, password: memberPhone }));
+    const right = await loginAction(undefined, form({ email: memberEmail, password: memberPhone }));
     expect(right?.error).toMatch(/30 days/);
 
-    const wrong = await portalLoginAction(undefined, form({ email: memberEmail, password: "not-the-password" }));
+    const wrong = await loginAction(undefined, form({ email: memberEmail, password: "not-the-password" }));
     expect(wrong?.error).toBe("Mobile number or password is wrong.");
   });
 
@@ -196,7 +195,7 @@ describe("30-day deadline", () => {
       where: { id: memberUserId },
       data: { mustChangePassword: false, passwordChangedAt: new Date(), passwordResetAt: new Date(Date.now() - 400 * DAY) },
     });
-    const res = await portalLoginAction(undefined, form({ email: memberEmail, password: memberPhone }));
+    const res = await loginAction(undefined, form({ email: memberEmail, password: memberPhone }));
     expect(res).toEqual({ redirect: "/portal" });
   });
 });
@@ -204,18 +203,18 @@ describe("30-day deadline", () => {
 describe("five wrong passwords", () => {
   it("lock for 15 minutes, even for the right password", async () => {
     for (let i = 0; i < 4; i++) {
-      const r = await portalLoginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
+      const r = await loginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
       expect(r?.error).toBe("Mobile number or password is wrong.");
     }
-    const fifth = await portalLoginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
+    const fifth = await loginAction(undefined, form({ email: memberEmail, password: "wrong-wrong" }));
     expect(fifth?.error).toMatch(/15 minutes/);
 
-    const right = await portalLoginAction(undefined, form({ email: memberEmail, password: memberPhone }));
+    const right = await loginAction(undefined, form({ email: memberEmail, password: memberPhone }));
     expect(right?.error).toMatch(/15 minutes/);
 
     // The lock ends by itself.
     await prisma.user.update({ where: { id: memberUserId }, data: { lockedUntil: new Date(Date.now() - 1000) } });
-    const after = await portalLoginAction(undefined, form({ email: memberEmail, password: memberPhone }));
+    const after = await loginAction(undefined, form({ email: memberEmail, password: memberPhone }));
     expect(after).toEqual({ redirect: "/change-password" });
   });
 });
@@ -256,7 +255,7 @@ describe("changing the password", () => {
     expect(audit).not.toBeNull();
     expect(JSON.stringify(audit)).not.toContain(GOOD);
 
-    const login = await portalLoginAction(undefined, form({ email: memberEmail, password: GOOD }));
+    const login = await loginAction(undefined, form({ email: memberEmail, password: GOOD }));
     expect(login).toEqual({ redirect: "/portal" });
   });
 });
@@ -274,7 +273,7 @@ describe("a masjid admin resets a member", () => {
     expect(password).toMatch(/^[a-z]{4}-\d{4}$/);
     expect(res.share!.text).toContain(memberPhone);
     expect(res.share!.text).toContain(password);
-    expect(res.share!.text).toContain("/portal/login");
+    expect(res.share!.text).toContain("/login");
     expect(res.share!.whatsappUrl).toBe(`https://wa.me/91${memberPhone}?text=${encodeURIComponent(res.share!.text)}`);
 
     const row = await prisma.user.findUniqueOrThrow({ where: { id: memberUserId } });
@@ -295,7 +294,7 @@ describe("a masjid admin resets a member", () => {
 
     // A member locked out for missing the deadline can sign in again.
     signOut();
-    const login = await portalLoginAction(undefined, form({ username: memberPhone, password: again.share!.password }));
+    const login = await loginAction(undefined, form({ username: memberPhone, password: again.share!.password }));
     expect(login).toEqual({ redirect: "/change-password" });
     await resetMember();
   });
