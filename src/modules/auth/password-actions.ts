@@ -15,7 +15,7 @@ export type ChangePasswordState = { error?: string; redirect?: string } | undefi
 /**
  * Changes the signed-in person's own password. This is also the screen a
  * person is sent to until they have replaced the first password they were
- * handed (their mobile number); after that the 30-day rule never applies again.
+ * handed; after that the 30-day rule never applies again.
  */
 export async function changePasswordAction(_prev: ChangePasswordState, formData: FormData): Promise<ChangePasswordState> {
   const user = await requireUser();
@@ -29,18 +29,24 @@ export async function changePasswordAction(_prev: ChangePasswordState, formData:
 
   const row = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { passwordHash: true, phone: true, failedLoginCount: true, lockedUntil: true },
+    select: { passwordHash: true, phone: true, failedLoginCount: true, lockedUntil: true, mustChangePassword: true },
   });
   if (!row) return { error: p.errGeneric };
   if (isTemporarilyLocked(row.lockedUntil)) return { error: p.errLocked };
 
-  if (!(await verifyPassword(current, row.passwordHash))) {
+  // Someone who has just signed in with the first password the masjid gave
+  // them is not asked for it again: the sign-in already proved it. Every
+  // later, voluntary change still asks for the current password.
+  const firstChange = row.mustChangePassword;
+  if (!firstChange && !(await verifyPassword(current, row.passwordHash))) {
     const failed = afterFailedLogin(row.failedLoginCount);
     await prisma.user.update({ where: { id: user.id }, data: failed });
     return { error: failed.lockedUntil ? p.errLocked : p.errCurrentWrong };
   }
+  // The new password may not be the one being replaced.
+  if (firstChange && (await verifyPassword(next, row.passwordHash))) return { error: p.errSame };
 
-  const problem = validateNewPassword(next, current, row.phone);
+  const problem = validateNewPassword(next, firstChange ? "" : current, row.phone);
   if (problem === "short") return { error: p.errShort };
   if (problem === "same") return { error: p.errSame };
   if (problem === "phone") return { error: p.errPhone };

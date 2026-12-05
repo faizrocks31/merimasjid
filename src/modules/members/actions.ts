@@ -13,7 +13,7 @@ import { writeAudit } from "@/modules/audit/write";
 import { hashPassword } from "@/lib/auth";
 import { checkLimit } from "@/lib/subscription";
 import { ROLES } from "@/lib/constants";
-import { resetToMobilePassword } from "@/lib/password-reset";
+import { resetToGeneratedPassword } from "@/lib/password-reset";
 import { cookies } from "next/headers";
 import { LOCALE_COOKIE } from "@/i18n";
 import { isLocale } from "@/i18n/config";
@@ -21,6 +21,10 @@ import { fill, passwordText } from "@/i18n/password";
 import { getMobileText } from "@/i18n/mobile";
 import { normalizeMobile } from "@/lib/phone";
 import { findMemberNumberClash, findUserByMobile, storedForms } from "@/lib/member-numbers";
+import { generateFirstPassword } from "@/lib/first-password";
+import { setCredentialFlash, clearCredentialFlash } from "@/lib/credential-flash";
+import { buildLoginShare, type LoginShare } from "@/modules/members/login-share";
+import { appBaseUrl } from "@/lib/app-url";
 
 export type MemberFormState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
 
@@ -47,28 +51,33 @@ type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 /**
  * The login for a member's mobile number. A number that already has a login
  * keeps that one login (one person, one login, in every masjid); otherwise a
- * new login is made with the number as its first password, to be changed at
- * the first sign-in. The email is optional and only kept if no other login
- * has it.
+ * new login is made with a password made by the system, different for every
+ * member, to be sent by the admin and changed at the first sign-in. Returns
+ * that password once (null when an existing login was linked). The email is
+ * optional and only kept if no other login has it.
  */
-async function ensureMemberLogin(tx: Tx, p: { name: string; phone: string; email?: string }): Promise<string> {
+async function ensureMemberLogin(
+  tx: Tx,
+  p: { name: string; phone: string; email?: string },
+): Promise<{ userId: string; password: string | null }> {
   const existing = await findUserByMobile(tx, p.phone);
-  if (existing) return existing.id;
+  if (existing) return { userId: existing.id, password: null };
   const emailTaken = p.email
     ? await tx.user.findFirst({ where: { email: { equals: p.email, mode: "insensitive" } }, select: { id: true } })
     : null;
   if (emailTaken) throw new Error("PORTAL_EMAIL_TAKEN");
+  const password = generateFirstPassword();
   const created = await tx.user.create({
     data: {
       name: p.name,
       email: p.email ?? null,
       phone: p.phone,
-      passwordHash: await hashPassword(p.phone),
+      passwordHash: await hashPassword(password),
       mustChangePassword: true,
       passwordResetAt: new Date(),
     },
   });
-  return created.id;
+  return { userId: created.id, password };
 }
 
 /**
@@ -168,10 +177,13 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
       const memberNo = await nextMemberNumber(tx, user.masjidId!);
 
       let portalUserId: string | null = null;
+      let newPassword: string | null = null;
       // The mobile number is the login. A number that already has a login
       // (the same person in another masjid, or a staff member) shares it.
       if (portalPhone) {
-        portalUserId = await ensureMemberLogin(tx, { name: input.fullName, phone: portalPhone, email: portalEmail });
+        const login = await ensureMemberLogin(tx, { name: input.fullName, phone: portalPhone, email: portalEmail });
+        portalUserId = login.userId;
+        newPassword = login.password;
       }
 
       const created = await tx.member.create({
@@ -201,8 +213,11 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
         after: { memberNo, fullName: input.fullName },
       });
 
-      return created;
+      return { ...created, newPassword };
     });
+
+    // Shown once on the member page, to send on WhatsApp.
+    if ("newPassword" in member && member.newPassword) await setCredentialFlash(member.id, member.newPassword);
 
     if ("duplicate" in member && member.duplicate) {
       revalidatePath("/members");
@@ -276,9 +291,10 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
   if (clash) return clash;
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const newPassword = await prisma.$transaction(async (tx) => {
       if (await findMemberNumberClash(tx, user.masjidId!, input, existing.id)) throw new Error("MEMBER_NUMBER_TAKEN");
       let userId = existing.userId;
+      let madePassword: string | null = null;
       if (portalEmail && userId) {
         const collision = await tx.user.findFirst({
           where: { email: { equals: portalEmail, mode: "insensitive" }, NOT: { id: userId } },
@@ -290,7 +306,9 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
       if (userId && portalPhone) {
         await syncLoginNumber(tx, userId, portalPhone);
       } else if (!userId && portalPhone) {
-        userId = await ensureMemberLogin(tx, { name: input.fullName, phone: portalPhone, email: portalEmail });
+        const login = await ensureMemberLogin(tx, { name: input.fullName, phone: portalPhone, email: portalEmail });
+        userId = login.userId;
+        madePassword = login.password;
       }
 
       await tx.member.update({
@@ -318,7 +336,9 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
         before: { fullName: existing.fullName, phone: existing.phone, status: existing.status },
         after: { fullName: input.fullName, phone: input.phone ?? null, status: input.status },
       });
+      return madePassword;
     });
+    if (newPassword) await setCredentialFlash(existing.id, newPassword);
 
     revalidatePath("/members");
     revalidatePath(`/members/${existing.id}`);
@@ -343,12 +363,15 @@ export async function updateMemberAction(_prev: MemberFormState, formData: FormD
   }
 }
 
-export type ResetPasswordState = { ok?: boolean; message?: string; error?: string };
+export type ResetPasswordState = { ok?: boolean; message?: string; error?: string; share?: LoginShare };
 
 /**
- * A masjid admin puts a member's password back to the member's mobile number.
- * The member must then create a new password at the next sign-in (within 30
- * days) and any lock is cleared. Staff accounts are not reset from here.
+ * "Send password": a masjid admin gives a member a new password made by the
+ * system (different for every member) and gets it back once, with a ready
+ * WhatsApp message (portal link, mobile number as username, password). A
+ * member with a number but no login yet gets one here. The member must create
+ * their own password at the next sign-in (within 30 days); any lock is
+ * cleared. Staff accounts are not reset from here.
  */
 export async function resetMemberPasswordAction(memberId: string): Promise<ResetPasswordState> {
   const user = await requireStaff();
@@ -360,20 +383,30 @@ export async function resetMemberPasswordAction(memberId: string): Promise<Reset
 
   const member = await prisma.member.findFirst({
     where: { id: String(memberId), masjidId: user.masjidId! },
-    select: { id: true, fullName: true, phone: true, userId: true },
+    select: { id: true, fullName: true, phone: true, email: true, userId: true, masjid: { select: { name: true } } },
   });
   if (!member) return { error: p.errGeneric };
-  if (!member.userId) return { error: p.errNoLogin };
 
   const phone = normalizeMobile(member.phone);
   if (!phone) return { error: p.errNoPhone };
 
-  const isStaff = await prisma.masjidUser.count({ where: { userId: member.userId } });
-  if (isStaff > 0) return { error: p.errIsStaff };
+  if (member.userId) {
+    const isStaff = await prisma.masjidUser.count({ where: { userId: member.userId } });
+    if (isStaff > 0) return { error: p.errIsStaff };
+  }
 
+  let password: string;
   try {
-    await prisma.$transaction(async (tx) => {
-      await resetToMobilePassword(tx, member.userId!, phone);
+    password = await prisma.$transaction(async (tx) => {
+      let made: string;
+      if (member.userId) {
+        made = await resetToGeneratedPassword(tx, member.userId);
+      } else {
+        // A number with no login yet: make it (or link the login this number already has).
+        const login = await ensureMemberLogin(tx, { name: member.fullName, phone, email: member.email ?? undefined });
+        await tx.member.update({ where: { id: member.id }, data: { userId: login.userId } });
+        made = login.password ?? (await resetToGeneratedPassword(tx, login.userId));
+      }
       await writeAudit(tx, {
         masjidId: user.masjidId,
         actorUserId: user.id,
@@ -382,6 +415,7 @@ export async function resetMemberPasswordAction(memberId: string): Promise<Reset
         entityId: member.id,
         metadata: { memberName: member.fullName },
       });
+      return made;
     });
   } catch (err) {
     console.error("resetMemberPasswordAction failed", err);
@@ -389,5 +423,14 @@ export async function resetMemberPasswordAction(memberId: string): Promise<Reset
   }
 
   revalidatePath("/members");
-  return { ok: true, message: fill(p.resetDone, { name: member.fullName }) };
+  return {
+    ok: true,
+    message: fill(p.resetDone, { name: member.fullName }),
+    share: buildLoginShare({ name: member.fullName, masjidName: member.masjid.name, mobile: phone, password, appUrl: await appBaseUrl() }),
+  };
+}
+
+/** Closes the one-time "new login" card on the member page. */
+export async function dismissNewLoginAction(): Promise<void> {
+  await clearCredentialFlash();
 }

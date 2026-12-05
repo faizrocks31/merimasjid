@@ -17,6 +17,7 @@ import { createMemberAction, updateMemberAction } from "@/modules/members/action
 const COOKIE_NAME = "masjid_session";
 let sessionCookie: string | undefined;
 let clientIp: string | undefined;
+let flash: string | undefined;
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -25,7 +26,9 @@ vi.mock("next/headers", () => ({
       if (name === "masjid_locale") return { name, value: "en" };
       return undefined;
     },
-    set: () => {},
+    set: (name: string, value: string) => {
+      if (name === "masjid_new_login") flash = value;
+    },
     delete: () => {},
   }),
   headers: async () => new Headers(clientIp ? { "x-forwarded-for": `${clientIp}, 10.0.0.1` } : {}),
@@ -159,14 +162,23 @@ describe("rate limit per address", () => {
 });
 
 describe("members get a login from their mobile number", () => {
-  it("a member added with only a mobile number gets a login (first password = number)", async () => {
+  it("a member added with only a mobile number gets a login with its own system password", async () => {
     await signIn(adminA, masjidA);
     const r = await createMember({ phone: "9444400010" });
     const m = await prisma.member.findUnique({ where: { id: r.id! }, include: { user: true } });
     expect(m?.user?.phone).toBe("9444400010");
     expect(m?.user?.email).toBeNull();
     expect(m?.user?.mustChangePassword).toBe(true);
-    expect(await bcrypt.compare("9444400010", m!.user!.passwordHash)).toBe(true);
+    // Not the mobile number: a password made for this member only, shown once to the admin.
+    expect(await bcrypt.compare("9444400010", m!.user!.passwordHash)).toBe(false);
+    expect(flash).toBeTruthy();
+  });
+
+  it("a member added without a mobile number gets no login", async () => {
+    await signIn(adminA, masjidA);
+    const r = await createMember({});
+    const m = await prisma.member.findUnique({ where: { id: r.id! } });
+    expect(m?.userId).toBeNull();
   });
 
   it("the same number in a second masjid shares the one login", async () => {

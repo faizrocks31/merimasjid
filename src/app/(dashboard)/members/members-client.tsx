@@ -8,6 +8,7 @@ import { Badge, Button, Card, EmptyState, PageHeader, Field } from "@/components
 import { formatDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { ResetPasswordButton, type ResetLabels } from "@/components/reset-password-button";
+import type { SendLabels } from "@/components/login-share-card";
 
 export type MemberOption = {
   id: string;
@@ -29,6 +30,7 @@ export type PasswordLabels = {
   changed: string;
   none: string;
   reset: ResetLabels;
+  send: SendLabels;
 };
 
 export interface MembersPageClientProps {
@@ -277,23 +279,24 @@ export function MembersPageClient({
                       )}
                     </td>
                     <td className="px-3 py-2.5">
-                      {m.password === "none" ? (
-                        <span className="text-[var(--ink-muted)]">—</span>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {m.password === "none" ? (
+                          <span className="text-[var(--ink-muted)]">—</span>
+                        ) : (
                           <Badge tone={m.password === "locked" ? "danger" : m.password === "notChanged" ? "warning" : "success"}>
                             {passwordLabels[m.password]}
                           </Badge>
-                          {canReset && m.canReset ? (
-                            <ResetPasswordButton
-                              target={{ kind: "member", memberId: m.id }}
-                              name={m.fullName}
-                              labels={passwordLabels.reset}
-                              className="items-start"
-                            />
-                          ) : null}
-                        </div>
-                      )}
+                        )}
+                        {canReset && m.canReset ? (
+                          <ResetPasswordButton
+                            target={{ kind: "member", memberId: m.id }}
+                            name={m.fullName}
+                            labels={passwordLabels.reset}
+                            sendLabels={passwordLabels.send}
+                            className="items-start"
+                          />
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5 text-end"><Badge tone={m.status === "ACTIVE" ? "success" : "neutral"}>{m.status === "ACTIVE" ? labels.active : m.status === "INACTIVE" ? labels.inactive : m.status}</Badge></td>
                   </tr>
