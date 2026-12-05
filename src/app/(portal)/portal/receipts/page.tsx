@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 
 export default async function PortalReceiptsPage() {
   const { user, member } = await requirePortalMember();
-  const { t } = await getDictionary();
-  const summary = await portalSummary(member.id, user.masjidId!);
+  const { t, locale } = await getDictionary();
+  const summary = await portalSummary(member.id, user.masjidId!, locale);
   const ok = summary.payments.filter((p) => p.status === "SUCCESS");
   const total = ok.reduce((s, p) => s + p.amountPaise, 0);
   const last = ok[0] ?? null;
@@ -52,13 +52,12 @@ export default async function PortalReceiptsPage() {
         <ul className="grid gap-3 sm:grid-cols-2">
           {summary.payments.map((p) => {
             const good = p.status === "SUCCESS";
-            const purpose = p.allocations.map((a) => a.collectionDefinition.name).filter((v, i, arr) => arr.indexOf(v) === i).join(", ");
             return (
               <li key={p.id} className="rounded-2xl border border-[var(--border-subtle)] border-s-4 bg-[var(--surface-raised)] p-3.5 shadow-sm" style={{ borderInlineStartColor: good ? "#10b981" : "#94a3b8" }}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <Link href={`/receipts/${p.id}`} className="num text-[15px] font-bold text-[var(--brand)] hover:underline">{p.receiptNo}</Link>
-                    {purpose && <p className="truncate text-sm font-medium text-[var(--ink)]">{purpose}</p>}
+                    {p.purpose && <p className="text-sm font-semibold text-[var(--ink)] [overflow-wrap:anywhere]">{p.purpose}</p>}
                     <p className="num text-[13px] text-[var(--ink-muted)]">{formatDate(p.paymentDate)} · {PAYMENT_MODE_LABELS[p.mode] ?? p.mode}</p>
                   </div>
                   <div className="shrink-0 text-end">

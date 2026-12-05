@@ -19,9 +19,9 @@ export default async function PortalHome() {
   const { user, member } = await requirePortalMember();
   const { t, locale } = await getDictionary();
   const hijriRow = await prisma.masjid.findUnique({ where: { id: user.masjidId! }, select: { hijriSettings: true } });
-  const summary = await portalSummary(member.id, user.masjidId!);
+  const summary = await portalSummary(member.id, user.masjidId!, locale);
   const unreadCount = await getUnreadNotificationCount(member.id, user.masjidId!);
-  const notifications = await getMemberNotificationsUI(member.id, user.masjidId!);
+  const notifications = await getMemberNotificationsUI(member.id, user.masjidId!, locale);
 
   const m = member.masjid;
   const updatedAt = m.prayerTimesUpdatedAt ? istDateTimeParts(m.prayerTimesUpdatedAt) : null;
@@ -95,8 +95,8 @@ export default async function PortalHome() {
               {summary.open.slice(0, 4).map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 border-s-[3px] border-s-red-500 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-semibold">{p.plan?.collectionDefinition?.name ?? p.collectionDefinition?.name ?? "—"}</p>
-                    <p className="num text-sm text-[var(--ink-muted)]">{formatDate(p.periodStart)} – {formatDate(p.periodEnd)}</p>
+                    <p className="truncate text-[15px] font-semibold">{p.title}</p>
+                    <p className="num text-sm text-[var(--ink-muted)]">{p.periodLabel || `${formatDate(p.periodStart)} – ${formatDate(p.periodEnd)}`}</p>
                   </div>
                   <div className="shrink-0 text-end">
                     <p className="num text-base font-bold text-red-600">{formatPaise(p.outstandingPaise)}</p>
@@ -132,7 +132,11 @@ export default async function PortalHome() {
                         <p className="text-[15px] font-semibold">{meta.l}</p>
                         <span className="num shrink-0 text-[13px] text-[var(--ink-muted)]">{formatDate(new Date(n.createdAt))}</span>
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-sm">{n.title ?? n.body ?? ""}</p>
+                      {n.purpose ? (
+                        <p className="mt-0.5 text-sm font-medium [overflow-wrap:anywhere]">{n.purpose}{n.amountText ? <span className="text-[var(--ink-muted)]"> · <span className="num">{n.amountText}</span></span> : null}</p>
+                      ) : (
+                        <p className="mt-0.5 line-clamp-2 text-sm">{(n.body ?? n.title ?? "").replace(/<[^>]+>/g, "")}</p>
+                      )}
                     </div>
                   </li>
                 );

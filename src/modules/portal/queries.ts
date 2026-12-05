@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
+import { eventNamesForDues } from "@/modules/events/events";
+import { buildCategoryText, duePeriodLabel, type PeriodLocale } from "@/modules/receipts/period-label";
 
 /**
  * The member portal only ever reads the signed-in member's own row.
@@ -37,13 +39,19 @@ export async function requirePortalMember() {
   return { user, member };
 }
 
-export async function portalSummary(memberId: string, masjidId: string) {
+/**
+ * Everything the portal pages show about dues and payments. Each due carries
+ * `title` (its collection or event name) and `periodLabel` (the month/year it
+ * is for); each payment carries `purpose`, e.g. "Monthly Chanda: जनवरी 2026",
+ * in the member's language.
+ */
+export async function portalSummary(memberId: string, masjidId: string, locale: PeriodLocale = "hi") {
   const [periods, payments] = await Promise.all([
     prisma.duesPeriod.findMany({
       where: { memberId, masjidId },
       include: {
-        plan: { include: { collectionDefinition: { select: { name: true } } } },
-        collectionDefinition: { select: { name: true } },
+        plan: { include: { collectionDefinition: { select: { name: true, frequency: true } } } },
+        collectionDefinition: { select: { name: true, frequency: true } },
         allocations: { where: { payment: { status: "SUCCESS" } }, select: { allocatedAmountPaise: true } },
       },
       orderBy: { dueDate: "asc" },
@@ -52,11 +60,53 @@ export async function portalSummary(memberId: string, masjidId: string) {
       where: { donorMemberId: memberId, masjidId },
       orderBy: { paymentDate: "desc" },
       take: 100,
-      include: { allocations: { include: { collectionDefinition: { select: { name: true } } } } },
+      include: {
+        allocations: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            collectionDefinition: { select: { name: true, frequency: true } },
+            // The month/year a payment was for comes from the due it settled.
+            duesPeriod: { select: { periodStart: true, periodEnd: true } },
+            collectionEvent: { select: { startDate: true, applicableMonth: true, applicableYear: true } },
+          },
+        },
+      },
     }),
   ]);
 
-  const open = periods
+  // One-off event dues are shown by the event's own name (as on the receipt).
+  const eventNames = await eventNamesForDues(masjidId, [
+    ...periods.map((p) => ({ collectionDefinitionId: p.collectionDefinitionId, periodStart: p.periodStart })),
+    ...payments.flatMap((p) =>
+      p.allocations
+        .filter((a) => a.duesPeriod)
+        .map((a) => ({ collectionDefinitionId: a.collectionDefinitionId, periodStart: a.duesPeriod!.periodStart })),
+    ),
+  ]);
+  const eventKey = (definitionId: string, start: Date) => `${definitionId}|${start.getTime()}`;
+
+  const labelledPeriods = periods.map((p) => {
+    const def = p.plan?.collectionDefinition ?? p.collectionDefinition;
+    const eventName = eventNames.get(eventKey(p.collectionDefinitionId, p.periodStart)) ?? null;
+    return {
+      ...p,
+      title: eventName ?? def?.name ?? "—",
+      periodLabel: eventName ? "" : duePeriodLabel({ periodStart: p.periodStart, periodEnd: p.periodEnd, frequency: def?.frequency }, locale),
+    };
+  });
+
+  const labelledPayments = payments.map((p) => {
+    const text = buildCategoryText(
+      p.allocations.map((a) => ({
+        ...a,
+        eventName: a.duesPeriod ? eventNames.get(eventKey(a.collectionDefinitionId, a.duesPeriod.periodStart)) ?? null : null,
+      })),
+      locale,
+    );
+    return { ...p, purpose: text === "—" ? "" : text };
+  });
+
+  const open = labelledPeriods
     .filter((p) => p.status === "PENDING" || p.status === "PARTIAL")
     .map((p) => {
       const allocated = p.allocations.reduce((s, a) => s + a.allocatedAmountPaise, 0);
@@ -65,10 +115,10 @@ export async function portalSummary(memberId: string, masjidId: string) {
     .filter((p) => p.outstandingPaise > 0);
 
   const outstandingPaise = open.reduce((s, p) => s + p.outstandingPaise, 0);
-  const paidPaise = payments
+  const paidPaise = labelledPayments
     .filter((p) => p.status === "SUCCESS")
     .reduce((s, p) => s + p.amountPaise, 0);
   const nextDue = open[0] ?? null;
 
-  return { periods, open, outstandingPaise, paidPaise, payments, nextDue };
+  return { periods: labelledPeriods, open, outstandingPaise, paidPaise, payments: labelledPayments, nextDue };
 }

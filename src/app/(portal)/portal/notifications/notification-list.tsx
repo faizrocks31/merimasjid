@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { format } from "date-fns";
 import { Bell, CheckCircle, Clock, AlertCircle } from "lucide-react";
@@ -17,6 +18,10 @@ type Notification = {
   title?: string;
   body?: string;
   readAt?: string | null;
+  purpose?: string;
+  amountText?: string;
+  receiptNo?: string;
+  paymentId?: string;
 };
 
 export function NotificationList({
@@ -72,7 +77,20 @@ export function NotificationList({
                 <p className="num text-[13px] text-[var(--ink-muted)]">{format(new Date(n.createdAt), "d MMM yyyy, h:mm a")}</p>
               </div>
             </div>
-            {text && <p className="mt-2.5 whitespace-pre-line break-words rounded-xl bg-[var(--surface)] px-3 py-2.5 text-[15px] leading-relaxed text-[var(--ink)]">{text}</p>}
+            {n.paymentId ? (
+              <div className="mt-2.5 space-y-1 rounded-xl bg-[var(--surface)] px-3 py-2.5 text-[15px] leading-relaxed text-[var(--ink)]">
+                {n.purpose && <p className="font-semibold [overflow-wrap:anywhere]">{n.purpose}</p>}
+                <p className="num">
+                  {n.amountText}
+                  {n.receiptNo && (
+                    <>
+                      {" · "}{labels.receiptNo}:{" "}
+                      <Link href={`/receipts/${n.paymentId}`} className="font-semibold text-[var(--brand)] hover:underline">{n.receiptNo}</Link>
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : text && <p className="mt-2.5 whitespace-pre-line break-words rounded-xl bg-[var(--surface)] px-3 py-2.5 text-[15px] leading-relaxed text-[var(--ink)]">{text}</p>}
             {isUnread && (
               <form action={(fd) => markAsRead(fd)} className="mt-2 flex justify-end">
                 <input type="hidden" name="notificationId" value={n.id} />
