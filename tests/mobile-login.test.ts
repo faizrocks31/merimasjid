@@ -11,7 +11,6 @@ import { prisma } from "@/lib/db";
 import { ROLES } from "@/lib/constants";
 import { THROTTLE_MAX_FAILURES } from "@/lib/login";
 import { loginAction } from "@/modules/auth/actions";
-import { portalLoginAction } from "@/modules/portal/auth-actions";
 import { createMemberAction, updateMemberAction } from "@/modules/members/actions";
 
 const COOKIE_NAME = "masjid_session";
@@ -130,7 +129,7 @@ describe("sign in with the mobile number", () => {
     expect(await login("09444400004")).toEqual({ redirect: "/dashboard" });
   });
   it("member signs in on the portal", async () => {
-    expect(await portalLoginAction(undefined, form({ username: "9444400005", password: PW }))).toEqual({ redirect: "/portal" });
+    expect(await loginAction(undefined, form({ username: "9444400005", password: PW }))).toEqual({ redirect: "/portal" });
   });
   it("email still works as a second way in", async () => {
     expect(await login(`PLAT-${suffix}@example.invalid`)).toEqual({ redirect: "/platform" });

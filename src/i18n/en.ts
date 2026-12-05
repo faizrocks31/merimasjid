@@ -244,7 +244,7 @@ export const en = {
   masjidName: "Masjid name",
   portalAccount: "Portal account",
   portalEmail: "Portal email",
-  portalLoginHint: "If you enter both email and mobile, member portal login is created automatically. Email is the login ID; mobile is the initial password.",
+  portalLoginHint: "If you enter a mobile number, a member portal login is created automatically. The mobile number is the login ID, and the system makes a separate first password that you can send from the Members page.",
   createPortal: "Create member login",
   upiId: "UPI ID",
   verification: "Verification",

@@ -9,7 +9,7 @@ export default async function PortalLayout({ children }: { children: React.React
   // throwing a 500. That page lives in the (portal-auth) group so this layout
   // never wraps it.
   const user = await getCurrentUser();
-  if (!user) redirect("/portal/login");
+  if (!user) redirect("/login");
   if (user.mustChangePassword) redirect("/change-password");
   // Staff use the operational dashboard; the portal is for member accounts only.
   if (user.role !== ROLES.MEMBER) redirect("/dashboard");
