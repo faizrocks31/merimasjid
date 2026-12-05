@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MoonStar, Sunrise, Sun, CloudSun, Sunset, Moon, Clock } from "lucide-react";
+import { MoonStar, Sunrise, Sun, CloudSun, Sunset, Moon, Clock, History } from "lucide-react";
 
 type Key = "fajrTime" | "sunriseTime" | "dhuhrTime" | "asrTime" | "maghribTime" | "ishaTime" | "jummahTime";
 export type PrayerRow = { key: Key; label: string; time: string | null };
@@ -57,6 +57,14 @@ export function PrayerDashboard({ rows, title, labels, updated }: {
   const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
 
   return (
+    <div className="space-y-2">
+    {/* Last updated: shown above the card, larger and highlighted so members notice it. */}
+    {updated && (
+      <p className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[15px] font-semibold leading-snug text-amber-900 shadow-sm">
+        <History className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{updated}</span>
+      </p>
+    )}
     <section className="overflow-hidden rounded-2xl shadow-lg ring-1 ring-black/5">
       {/* Countdown hero */}
       <div className="relative bg-[var(--brand)] px-5 py-6 text-white">
@@ -110,9 +118,9 @@ export function PrayerDashboard({ rows, title, labels, updated }: {
             </li>
           );
         })}
-        {updated && <p className="pt-1 text-center text-[13px] text-[var(--ink-muted)]">{updated}</p>}
       </ul>
     </section>
+    </div>
   );
 }
 
