@@ -41,10 +41,13 @@ export function ChangePasswordForm({ labels, mustChange, backHref }: { labels: L
       }}
       className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-raised)] p-6 shadow-sm"
     >
-      <label className="block text-sm font-medium text-[var(--ink)]">
-        {labels.currentPassword}
-        <input name="currentPassword" type="password" autoComplete="current-password" required className={`${input} mt-1`} />
-      </label>
+      {/* Right after signing in with the first password, it is not asked again. */}
+      {mustChange ? null : (
+        <label className="block text-sm font-medium text-[var(--ink)]">
+          {labels.currentPassword}
+          <input name="currentPassword" type="password" autoComplete="current-password" required className={`${input} mt-1`} />
+        </label>
+      )}
       <label className="block text-sm font-medium text-[var(--ink)]">
         {labels.newPassword}
         <input name="newPassword" type="password" autoComplete="new-password" required minLength={8} className={`${input} mt-1`} />

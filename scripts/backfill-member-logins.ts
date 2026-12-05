@@ -8,13 +8,15 @@
  * Same rules as adding a member in the app:
  *  - a number that already has a login is linked to that login (one person,
  *    one login, in every masjid);
- *  - otherwise a login is made whose first password is the mobile number,
- *    which must be changed at the first sign-in within 30 days.
+ *  - otherwise a login is made with a random password nobody knows. The
+ *    admin then presses "Send password" on the Members page, which makes the
+ *    member's own password and opens WhatsApp with it.
  * Members without a valid number are skipped and listed. Nothing is deleted.
  * Run normalize-mobiles.ts first, and take a backup before --apply.
  */
 import "dotenv/config";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { normalizeMobile, maskMobile } from "../src/lib/phone";
@@ -62,7 +64,7 @@ async function main() {
             name: m.fullName,
             phone,
             email: emailFree ? m.email!.toLowerCase() : null,
-            passwordHash: await bcrypt.hash(phone, 12),
+            passwordHash: await bcrypt.hash(randomBytes(24).toString("base64url"), 12),
             mustChangePassword: true,
             passwordResetAt: new Date(),
           },
