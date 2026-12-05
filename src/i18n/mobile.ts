@@ -13,6 +13,12 @@ const en = {
   errLoginId: "Enter your 10-digit mobile number.",
   errTooMany: "Too many wrong attempts from this device. Please try again after 15 minutes.",
   errMobileRequired: "Mobile number is required. It is used to sign in.",
+  switchTitle: "Switch to",
+  roleSuperAdmin: "Platform admin",
+  roleAdmin: "Masjid admin",
+  roleCollector: "Collector",
+  roleAuditor: "Auditor",
+  roleMember: "Member",
 };
 
 const hi: typeof en = {
@@ -26,6 +32,12 @@ const hi: typeof en = {
   errLoginId: "अपना 10 अंकों का मोबाइल नंबर डालें।",
   errTooMany: "इस डिवाइस से बहुत बार गलत कोशिश हुई। 15 मिनट बाद फिर कोशिश करें।",
   errMobileRequired: "मोबाइल नंबर ज़रूरी है। इसी से लॉग-इन होता है।",
+  switchTitle: "यहाँ जाएँ",
+  roleSuperAdmin: "प्लेटफ़ॉर्म एडमिन",
+  roleAdmin: "मस्जिद एडमिन",
+  roleCollector: "कलेक्टर",
+  roleAuditor: "ऑडिटर",
+  roleMember: "मेंबर",
 };
 
 const ur: typeof en = {
@@ -39,6 +51,12 @@ const ur: typeof en = {
   errLoginId: "اپنا 10 ہندسوں کا موبائل نمبر لکھیں۔",
   errTooMany: "اس ڈیوائس سے بہت بار غلط کوشش ہوئی۔ 15 منٹ بعد دوبارہ کوشش کریں۔",
   errMobileRequired: "موبائل نمبر ضروری ہے۔ اسی سے لاگ اِن ہوتا ہے۔",
+  switchTitle: "یہاں جائیں",
+  roleSuperAdmin: "پلیٹ فارم ایڈمن",
+  roleAdmin: "مسجد ایڈمن",
+  roleCollector: "کلیکٹر",
+  roleAuditor: "آڈیٹر",
+  roleMember: "ممبر",
 };
 
 export type MobileKey = keyof typeof en;
@@ -54,4 +72,9 @@ export async function getMobileText(): Promise<MobileText> {
   const store = await cookies();
   const value = store.get("masjid_locale")?.value;
   return mobileText(isLocale(value) ? value : "hi");
+}
+
+/** Role names for the switch menu, in the given language. */
+export function roleLabels(m: MobileText): Record<string, string> {
+  return { SUPER_ADMIN: m.roleSuperAdmin, ADMIN: m.roleAdmin, COLLECTOR: m.roleCollector, AUDITOR: m.roleAuditor, MEMBER: m.roleMember };
 }
