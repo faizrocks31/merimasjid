@@ -1,7 +1,8 @@
 import { routes, deploymentEnv, type VercelConfig } from '@vercel/config/v1';
 
 export const config: VercelConfig = {
-  buildCommand: 'prisma generate && next build',
+  // Production builds apply pending migrations first; previews never touch the DB.
+  buildCommand: 'node scripts/vercel-build.mjs',
   framework: 'nextjs',
   devCommand: 'npm run dev',
   installCommand: 'npm install',
