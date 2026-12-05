@@ -547,6 +547,7 @@ describe("Phase 2C: Additional Voluntary Contribution", () => {
     await prisma.paymentAllocation.deleteMany({ where: { masjidId } });
     await prisma.payment.deleteMany({ where: { masjidId } });
     await prisma.receiptEvent.deleteMany({ where: { masjidId } });
+    await prisma.collectionEvent.deleteMany({ where: { masjidId } });
     await prisma.collectionDefinition.deleteMany({ where: { masjidId } });
     await prisma.member.deleteMany({ where: { masjidId } });
     await prisma.masjidUser.deleteMany({ where: { masjidId } });
@@ -554,91 +555,79 @@ describe("Phase 2C: Additional Voluntary Contribution", () => {
     await prisma.masjid.deleteMany({ where: { id: masjidId } });
   });
 
-  it("should allow AVC with MILAD_UN_NABI purpose code", async () => {
+  /**
+   * A FIXED, event-based collection with one open event of ₹500. The member
+   * pays ₹700 and allocates ₹500 to the event; the extra ₹200 is an
+   * Additional Voluntary Contribution, allowed only for Milad-un-Nabi and
+   * Shab-e-Qadr.
+   */
+  async function payOverFixedEvent(defName: string) {
     await signIn(adminId, masjidId, "ADMIN");
-
-    // MILAD_UN_NABI is an event-based collection - need to create an event first
-    const miladDef = await getCollectionDefinitionByPurposeCode(masjidId, "MILAD_UN_NABI");
-    if (!miladDef) {
-      // Create it if not exists
-      const baseCat = await prisma.baseCategory.findFirst({ where: { code: "ANNUAL" } });
-      const subCat = await prisma.subcategory.findFirst({ where: { code: "GENERAL" } });
-      if (!baseCat || !subCat) return;
-
-      const created = await prisma.collectionDefinition.create({
-        data: {
-          masjidId,
-          name: "Milad Un-Nabi AVC",
-          purposeCode: "MILAD_UN_NABI",
-          baseCategoryId: baseCat.id,
-          subcategoryId: subCat.id,
-          active: true,
-          showInPaymentReceived: true,
-          frequency: "EVENT_BASED",
-          amountType: "VARIABLE",
-          donorEligibility: "BOTH",
-          memberAssignment: "SELECTED",
-          dueGeneration: "ADMIN",
-          settlementPolicy: "ANY_PENDING_PERIOD",
-        },
-      });
-      // Create an event for it
-      await prisma.collectionEvent.create({
-        data: {
-          masjidId,
-          name: "Milad 2026",
-          startDate: new Date("2026-09-01"),
-          dueDate: new Date("2026-09-15"),
-          expectedAmountPaise: 100000,
-          status: "OPEN",
-          collectionDefinitionId: created.id,
-        },
-      });
-    }
-
-    const miladDefFinal = await getCollectionDefinitionByPurposeCode(masjidId, "MILAD_UN_NABI");
-    if (!miladDefFinal) return;
-
-    const event = await prisma.collectionEvent.findFirst({
-      where: { collectionDefinitionId: miladDefFinal.id, status: "OPEN" },
+    const def = await getCollectionDefinitionByName(masjidId, defName);
+    const baseCat = await prisma.baseCategory.findFirstOrThrow({ where: { code: "ANNUAL" } });
+    const subCat = await prisma.subcategory.findFirstOrThrow({ where: { code: "GENERAL" } });
+    const data = {
+      baseCategoryId: baseCat.id,
+      subcategoryId: subCat.id,
+      active: true,
+      showInPaymentReceived: true,
+      frequency: "EVENT_BASED" as const,
+      amountType: "FIXED" as const,
+      defaultAmountPaise: 50000,
+      donorEligibility: "BOTH" as const,
+      memberAssignment: "SELECTED" as const,
+      dueGeneration: "ADMIN" as const,
+      settlementPolicy: "ANY_PENDING_PERIOD" as const,
+    };
+    const definition = def
+      ? await prisma.collectionDefinition.update({ where: { id: def.id }, data })
+      : await prisma.collectionDefinition.create({ data: { ...data, masjidId, name: defName } });
+    const event = await prisma.collectionEvent.create({
+      data: {
+        masjidId,
+        name: `${defName} 2026`,
+        startDate: new Date("2026-09-01"),
+        dueDate: new Date("2026-09-15"),
+        expectedAmountPaise: 50000,
+        status: "OPEN",
+        collectionDefinitionId: definition.id,
+      },
     });
-    if (!event) return;
 
+    const idempotencyKey = `avc-${defName}-${Date.now()}`;
     const formData = new FormData();
     formData.set("memberId", memberAId);
-    formData.set("collectionDefinitionId", miladDefFinal.id);
+    formData.set("collectionDefinitionId", definition.id);
     formData.set("collectionEventId", event.id);
-    formData.set("amountPaise", "100000");
+    formData.set("amountPaise", "70000");
+    formData.set("allocations", JSON.stringify([{ collectionEventId: event.id, collectionDefinitionId: definition.id, amountPaise: 50000 }]));
     formData.set("mode", "CASH");
     formData.set("paymentDate", new Date().toISOString().split("T")[0]);
-    formData.set("idempotencyKey", `avc-milad-${Date.now()}`);
-
+    formData.set("idempotencyKey", idempotencyKey);
     const res = await createPaymentAction(formData);
+    const payment = await prisma.payment.findFirst({ where: { masjidId, idempotencyKey }, include: { allocations: true } });
+    return { res, payment };
+  }
+
+  it("should allow AVC (extra amount) for Milad-un-Nabi", async () => {
+    const { res, payment } = await payOverFixedEvent("Milad-un-Nabi");
     expect(res.ok).toBe(true);
+    const extra = payment!.allocations.find((a) => a.purposeNote === "Additional Voluntary Contribution");
+    expect(extra?.allocatedAmountPaise).toBe(20000);
+    expect(payment!.allocations.reduce((s, a) => s + a.allocatedAmountPaise, 0)).toBe(70000);
   });
 
-  it("should allow AVC with SHAB_E_QADR purpose code", async () => {
-    await signIn(adminId, masjidId, "ADMIN");
-
-    const shabDef = await getCollectionDefinitionByPurposeCode(masjidId, "SHAB_E_QADR");
-    if (!shabDef) return;
-
-    const event = await prisma.collectionEvent.findFirst({
-      where: { collectionDefinitionId: shabDef.id, status: "OPEN" },
-    });
-    if (!event) return;
-
-    const formData = new FormData();
-    formData.set("memberId", memberAId);
-    formData.set("collectionDefinitionId", shabDef.id);
-    formData.set("collectionEventId", event.id);
-    formData.set("amountPaise", "150000");
-    formData.set("mode", "CASH");
-    formData.set("paymentDate", new Date().toISOString().split("T")[0]);
-    formData.set("idempotencyKey", `avc-shab-${Date.now()}`);
-
-    const res = await createPaymentAction(formData);
+  it("should allow AVC (extra amount) for Shab-e-Qadr", async () => {
+    const { res, payment } = await payOverFixedEvent("Shab-e-Qadr");
     expect(res.ok).toBe(true);
+    const extra = payment!.allocations.find((a) => a.purposeNote === "Additional Voluntary Contribution");
+    expect(extra?.allocatedAmountPaise).toBe(20000);
+  });
+
+  it("should refuse the extra amount for any other fixed event collection", async () => {
+    const { res, payment } = await payOverFixedEvent("Tamir Event AVC Test");
+    expect(res.ok).toBe(false);
+    expect(payment).toBeNull();
   });
 
   it("should reject AVC with non-permitted purpose codes", async () => {

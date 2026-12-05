@@ -345,7 +345,7 @@ export function CollectionForm({
         // One-off events show their own name, e.g. "तामीर फ़ंड — नई छत".
         label: period.name
           ? period.name
-          : `${formatPeriodLabel(period.periodStart, period.frequency || period.category?.frequency || "MONTHLY", "hi-IN")} (${period.categoryName})`,
+          : `${formatPeriodLabel(period.periodStart, selectedCategory.frequency || "MONTHLY", "hi-IN")} (${period.categoryName})`,
         dueDate: period.dueDate,
         outstanding: period.outstandingPaise,
         allocated: 0, // Will be calculated below

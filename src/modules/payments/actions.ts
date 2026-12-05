@@ -556,14 +556,14 @@ export async function createPaymentAction(formData: FormData): Promise<PaymentRe
         }
 
         // Check for excess (Additional Voluntary Contribution) for FIXED amount categories
-        // Only allowed for MILAD_UN_NABI and SHAB_E_QADR
-        const allowedAdditionalCodes = ["MILAD_UN_NABI", "SHAB_E_QADR"];
+        // Only allowed for Milad-un-Nabi and Shab-e-Qadr. Matched by name, like
+        // the other collection rules above (purposeCode was removed from the schema).
+        const allowedAdditionalNames = ["Milad-un-Nabi", "Shab-e-Qadr"];
         const totalAllocated = allocationRows.reduce((sum, a) => sum + a.allocatedAmountPaise, 0);
         if (totalAllocated < input.amountPaise &&
             definition.amountType === "FIXED" &&
             (definition.frequency === "ANNUAL" || definition.frequency === "EVENT_BASED") &&
-            definition.purposeCode &&
-            allowedAdditionalCodes.includes(definition.purposeCode)) {
+            allowedAdditionalNames.includes(definition.name)) {
           // Find the last event/dues period allocated to
           const lastAlloc = allocationRows[allocationRows.length - 1];
           if (lastAlloc && lastAlloc.collectionEventId) {

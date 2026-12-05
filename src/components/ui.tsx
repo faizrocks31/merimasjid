@@ -93,7 +93,7 @@ interface SelectContextValue {
   setOpen: (open: boolean) => void;
   triggerId: string;
   contentId: string;
-  selectedLabel: string;
+  selectedLabel: string | undefined;
   setSelectedLabel: (label: string) => void;
   registerItem: (value: string, label: string) => void;
   unregisterItem: (value: string) => void;
@@ -153,7 +153,7 @@ export function SelectRoot({ value, onValueChange, children, className }: Select
 
   // Close on Escape key
   useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
         triggerRef.current?.focus();
@@ -290,7 +290,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
   // Focus management - must be called unconditionally to satisfy Rules of Hooks
   useEffect(() => {
     if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         // Handled by root
       }

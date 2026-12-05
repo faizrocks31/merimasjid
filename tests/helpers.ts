@@ -149,10 +149,6 @@ export async function createDefaultCollectionDefinitions(masjidId: string) {
           memberAssignment: def.memberAssignment,
           dueGeneration: def.dueGeneration,
           settlementPolicy: def.settlementPolicy,
-          donorEligibility: def.donorEligibility,
-          memberAssignment: def.memberAssignment,
-          dueGeneration: def.dueGeneration,
-          settlementPolicy: def.settlementPolicy,
         },
       });
       createdIds.push(created.id);

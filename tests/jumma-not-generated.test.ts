@@ -17,7 +17,7 @@ describe("Jumma is never generated as per-member dues", () => {
       where: { masjidId: masjid.id, name: "Jumma Collection" },
     });
 
-    const bySlots = await generateDuesForSlots(masjid.id, jumma.id, { slots: [{ year: 2095, month: 0 }] });
+    const bySlots = await generateDuesForSlots(masjid.id, jumma.id, { slots: [{ year: 2095, index: 0 }] });
     expect(bySlots.created).toBe(0);
     expect(bySlots.errors[0]).toMatch(/Jumma/);
 
