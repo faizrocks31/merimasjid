@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireStaff } from "@/lib/auth";
+// Every action here changes data, so a frozen (read-only) masjid is refused.
+import { requireWritableStaff as requireStaff } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions";
 import { writeAudit } from "@/modules/audit/write";
 

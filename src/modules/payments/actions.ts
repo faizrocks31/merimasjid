@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { requireStaff } from "@/lib/auth";
+// Every action here changes data, so a frozen (read-only) masjid is refused.
+import { requireWritableStaff as requireStaff, FROZEN_ERROR } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions";
 import { paymentSchema, reversalSchema } from "@/lib/validation";
 import { parseISODate } from "@/lib/dates";
@@ -52,7 +53,7 @@ export async function createPaymentAction(formData: FormData): Promise<PaymentRe
     user = await requireStaff();
     assertCan(user.role, "payment:create");
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { ok: false, error: err.message };
     }
     throw err;
@@ -787,6 +788,7 @@ export async function createPaymentAction(formData: FormData): Promise<PaymentRe
         "OLDEST_FIRST: Cannot skip earlier pending periods. Select a continuous prefix from the oldest.",
         "UNAUTHENTICATED",
         "FORBIDDEN",
+        FROZEN_ERROR,
       ];
       for (const prefix of known) {
         if (msg.startsWith(prefix) || msg === prefix) {

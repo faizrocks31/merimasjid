@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { requireStaff } from "@/lib/auth";
+// Every action here changes data, so a frozen (read-only) masjid is refused.
+import { requireWritableStaff as requireStaff, FROZEN_ERROR } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions";
 import { writeAudit } from "@/modules/audit/write";
 import { format } from "date-fns";
@@ -66,7 +67,7 @@ export async function recordJummaCollectionAction(formData: FormData): Promise<J
     user = await requireStaff();
     assertCan(user.role, "payment:create"); // Reuse payment:create permission for Jumma recording
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { ok: false, error: err.message };
     }
     throw err;
@@ -233,7 +234,7 @@ export async function correctJummaCollectionAction(formData: FormData): Promise<
     user = await requireStaff();
     assertCan(user.role, "payment:reverse"); // Require reversal permission for corrections
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { ok: false, error: err.message };
     }
     throw err;

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { requireStaff } from "@/lib/auth";
+// Every action here changes data, so a frozen (read-only) masjid is refused.
+import { requireWritableStaff as requireStaff, FROZEN_ERROR } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions";
 import { settingsSchema, collectionDefinitionSchema, collectionEventSchema, expenseCategorySchema, staffSchema } from "@/lib/validation";
 import { z } from "zod";
@@ -962,7 +963,7 @@ export async function createStaffAction(_prev: SettingsState, formData: FormData
     user = await requireStaff();
     assertCan(user.role, "staff:manage");
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { error: err.message };
     }
     throw err;

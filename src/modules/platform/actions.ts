@@ -5,27 +5,19 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
-import { DEFAULT_EXPENSE_CATEGORIES } from "@/lib/constants";
+import { seedMasjidDefaults } from "./defaults";
 import { writeAudit } from "@/modules/audit/write";
 import { assertCan } from "@/lib/permissions";
-import { SUBSCRIPTION_PLANS, type SubscriptionPlanCode, getPlanOrThrow } from "@/lib/subscription-plans";
+import { SUBSCRIPTION_PLANS, type SubscriptionPlanCode } from "@/lib/subscription-plans";
 import { createSubscriptionForMasjid, updateSubscription, cancelSubscription, reactivateSubscription, changePlan } from "@/lib/subscription";
 import { hashPassword } from "@/lib/auth";
+import type { PlatformKey } from "@/i18n/platform";
 
-export type MasjidActionState = { ok?: boolean; error?: string } | undefined;
-
-const DEFAULT_CATEGORIES = [
-  { name: "General Donation", code: "GEN", restrictedPurpose: false, reportingGroup: "Donations" },
-  { name: "Zakat", code: "ZAK", restrictedPurpose: true, reportingGroup: "Zakat" },
-  { name: "Sadaqah", code: "SAD", restrictedPurpose: false, reportingGroup: "Donations" },
-  { name: "Fitrah", code: "FIT", restrictedPurpose: true, reportingGroup: "Zakat" },
-  { name: "Masjid Construction", code: "CON", restrictedPurpose: true, reportingGroup: "Projects" },
-  { name: "Madrasa Fund", code: "MAD", restrictedPurpose: true, reportingGroup: "Education" },
-  { name: "Water/Well", code: "WAT", restrictedPurpose: true, reportingGroup: "Projects" },
-  { name: "Iftar/Suhur", code: "IFT", restrictedPurpose: true, reportingGroup: "Events" },
-  { name: "Eid Fund", code: "EID", restrictedPurpose: true, reportingGroup: "Events" },
-  { name: "Other", code: "OTH", restrictedPurpose: false, reportingGroup: "Donations" },
-];
+/**
+ * `error` is an English message (kept for logs and tests); `code` names the
+ * platform dictionary entry the screen shows instead, in the admin's language.
+ */
+export type MasjidActionState = { ok?: boolean; error?: string; code?: PlatformKey } | undefined;
 
 /** The platform owner: a SUPER_ADMIN membership on any masjid. */
 async function requirePlatformAdmin() {
@@ -36,104 +28,83 @@ async function requirePlatformAdmin() {
   return user;
 }
 
+const DEFAULT_RECEIPT_FOOTER = "Jazak Allah Khair for your contribution.";
+
+/** A 10-digit Indian mobile, with an optional +91 / 0 in front and any spaces or dashes. */
+function normalizeMobile(raw: string): string | null {
+  const digits = raw.replace(/[\s-]/g, "").replace(/^\+91/, "").replace(/^0(?=\d{10}$)/, "");
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /**
- * Suspends or reactivates a masjid.
- * Called directly from the client (not through a form action), so it returns
- * a state object rather than void.
+ * Changes a masjid's status:
+ *  - suspend / activate: the masjid's staff are locked out, or let back in.
+ *  - freeze / unfreeze: the masjid becomes read-only (people can sign in, look
+ *    at their data and print receipts, but nothing can be added or edited), or
+ *    goes back to normal.
+ * Nothing is ever deleted. Called directly from the client (not through a form
+ * action), so it returns a state object rather than void.
  */
+const STATUS_CHANGES = {
+  suspend: { from: ["ACTIVE", "FROZEN"], to: "SUSPENDED", audit: "masjid.suspend" },
+  activate: { from: ["SUSPENDED"], to: "ACTIVE", audit: "masjid.activate" },
+  freeze: { from: ["ACTIVE", "SUSPENDED"], to: "FROZEN", audit: "masjid.freeze" },
+  unfreeze: { from: ["FROZEN"], to: "ACTIVE", audit: "masjid.unfreeze" },
+} as const;
+
 export async function setMasjidStatusAction(formData: FormData): Promise<MasjidActionState> {
   const user = await requirePlatformAdmin();
 
   const masjidId = String(formData.get("masjidId") ?? "");
   const action = String(formData.get("action") ?? "");
 
-  if (!masjidId || !["suspend", "activate"].includes(action)) {
-    return { error: "Invalid request." };
+  if (!masjidId || !Object.hasOwn(STATUS_CHANGES, action)) {
+    return { error: "Invalid request.", code: "errGeneric" };
   }
+  const change = STATUS_CHANGES[action as keyof typeof STATUS_CHANGES];
 
   try {
     const masjid = await prisma.masjid.findUnique({
       where: { id: masjidId },
-      select: { status: true, name: true },
+      select: { status: true, name: true, deletedAt: true },
     });
-    if (!masjid) return { error: "Masjid not found." };
+    if (!masjid) return { error: "Masjid not found.", code: "errNotFound" };
+    // A masjid that an older version marked deleted stays that way: changing
+    // its status would show it as active while every sign-in is still refused.
+    if (masjid.deletedAt) return { error: "This masjid is deleted.", code: "errDeletedMasjid" };
+
+    if (masjid.status === change.to) return { ok: true };
+    if (!(change.from as readonly string[]).includes(masjid.status)) {
+      return { error: "This change is not possible from the current status.", code: "errGeneric" };
+    }
 
     await prisma.$transaction(async (tx) => {
-      await tx.masjid.update({
-        where: { id: masjidId },
-        data: { status: action === "suspend" ? "SUSPENDED" : "ACTIVE" },
-      });
-
+      await tx.masjid.update({ where: { id: masjidId }, data: { status: change.to } });
       await writeAudit(tx, {
         masjidId,
         actorUserId: user.id,
-        action: action === "suspend" ? "masjid.suspend" : "masjid.activate",
+        action: change.audit,
         entityType: "Masjid",
         entityId: masjidId,
         before: { status: masjid.status },
-        after: { status: action === "suspend" ? "SUSPENDED" : "ACTIVE" },
+        after: { status: change.to },
       });
     });
 
     revalidatePath("/platform");
+    revalidatePath(`/platform/masjids/${masjidId}`);
     return { ok: true };
   } catch (err) {
     console.error("setMasjidStatusAction failed", err);
-    return { error: "Could not update masjid status." };
+    return { error: "Could not update masjid status.", code: "errGeneric" };
   }
 }
 
 /**
- * Soft-deletes a masjid by setting deletedAt.
- * Hard deletion is prevented because AuditLog must be retained permanently.
- * A masjid with members or payments cannot be deleted.
- */
-export async function deleteMasjidAction(formData: FormData): Promise<MasjidActionState> {
-  const user = await requirePlatformAdmin();
-
-  const masjidId = String(formData.get("masjidId") ?? "");
-  if (!masjidId) return { error: "Invalid request." };
-
-  const masjid = await prisma.masjid.findUnique({
-    where: { id: masjidId },
-    select: { _count: { select: { members: true, payments: true } }, name: true, deletedAt: true },
-  });
-
-  if (!masjid) return { error: "Masjid not found." };
-  if (masjid.deletedAt) return { error: "Masjid is already deleted." };
-  if (masjid._count.members > 0 || masjid._count.payments > 0) {
-    return { error: "Cannot delete a masjid that has members or payments." };
-  }
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      await writeAudit(tx, {
-        masjidId,
-        actorUserId: user.id,
-        action: "masjid.delete",
-        entityType: "Masjid",
-        entityId: masjidId,
-        before: { name: masjid.name, deletedAt: null },
-        after: { deletedAt: new Date().toISOString() },
-      });
-
-      await tx.masjid.update({
-        where: { id: masjidId },
-        data: { deletedAt: new Date(), status: "DELETED" },
-      });
-    });
-  } catch (err) {
-    console.error("deleteMasjidAction failed", err);
-    return { error: "Could not delete masjid." };
-  }
-
-  revalidatePath("/platform");
-  return { ok: true };
-}
-
-/**
- * Creates a new masjid together with the default collection definitions and expense
- * categories, so the masjid is usable straight away.
+ * One-step create, kept for scripts and tests. The screens use the two-step
+ * flow below, which also creates the plan and the first admin.
  */
 export async function createMasjidAction(
   _prev: MasjidActionState,
@@ -142,196 +113,26 @@ export async function createMasjidAction(
   const user = await requirePlatformAdmin();
 
   const name = String(formData.get("name") ?? "").trim();
-  const slug = slugify(String(formData.get("slug") ?? name));
+  const slug = slugify(String(formData.get("slug") || name));
   const receiptPrefix = String(formData.get("receiptPrefix") ?? "").trim().toUpperCase();
   const address = String(formData.get("address") ?? "").trim() || null;
   const phone = String(formData.get("phone") ?? "").trim() || null;
   const email = String(formData.get("email") ?? "").trim().toLowerCase() || null;
   const financialYearStartMonth = Number(formData.get("financialYearStartMonth") ?? 4);
-  const receiptFooter =
-    String(formData.get("receiptFooter") ?? "").trim() || "Jazak Allah Khair for your contribution.";
+  const receiptFooter = String(formData.get("receiptFooter") ?? "").trim() || DEFAULT_RECEIPT_FOOTER;
 
   const invalid = validateMasjidFields({ name, slug, receiptPrefix, financialYearStartMonth });
-  if (invalid) return { error: invalid };
+  if (invalid) return { error: invalid.message, code: invalid.code };
 
   const duplicate = await findDuplicate(slug, receiptPrefix, null);
-  if (duplicate) return { error: duplicate };
+  if (duplicate) return { error: duplicate.message, code: duplicate.code };
 
   try {
     await prisma.$transaction(async (tx) => {
       const masjid = await tx.masjid.create({
-        data: {
-          name,
-          slug,
-          receiptPrefix,
-          address,
-          phone,
-          email,
-          financialYearStartMonth,
-          receiptFooter,
-          status: "ACTIVE",
-        },
+        data: { name, slug, receiptPrefix, address, phone, email, financialYearStartMonth, receiptFooter, status: "ACTIVE" },
       });
-
-      // Create default collection definitions
-      const baseCategories = await tx.baseCategory.findMany();
-      const subcategories = await tx.subcategory.findMany();
-
-      const baseCategoryMap = new Map(baseCategories.map(bc => [bc.code, bc.id]));
-      const subcategoryMap = new Map(subcategories.map(sc => [sc.code, sc.id]));
-
-      const defaultCollectionDefinitions = [
-        {
-          name: "Monthly Chanda",
-          baseCategoryCode: "MONTHLY",
-          subcategoryCode: "RECURRING_DONATION",
-          description: "Regular monthly contribution from members",
-          frequency: "MONTHLY" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "ALL_ELIGIBLE" as const,
-          dueGeneration: "AUTOMATIC" as const,
-          settlementPolicy: "OLDEST_FIRST" as const,
-        },
-        {
-          name: "Annual Chanda",
-          baseCategoryCode: "ANNUAL",
-          subcategoryCode: "RECURRING_DONATION",
-          description: "Annual contribution from members",
-          frequency: "ANNUAL" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "ALL_ELIGIBLE" as const,
-          dueGeneration: "AUTOMATIC" as const,
-          settlementPolicy: "OLDEST_FIRST" as const,
-        },
-        {
-          name: "General Donation",
-          baseCategoryCode: "GENERAL",
-          subcategoryCode: "GENERAL",
-          description: "General purpose donations from members and walk-ins",
-          frequency: "ONE_TIME" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Zakat",
-          baseCategoryCode: "ZAKAT",
-          subcategoryCode: "RESTRICTED",
-          description: "Obligatory Zakat collections (restricted purpose)",
-          frequency: "ANNUAL" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Construction Fund",
-          baseCategoryCode: "CONSTRUCTION",
-          subcategoryCode: "RESTRICTED",
-          description: "Building and infrastructure fund (restricted purpose)",
-          frequency: "EVENT_BASED" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Jumma Collection",
-          baseCategoryCode: "JUMMA",
-          subcategoryCode: "RECURRING_DONATION",
-          description: "Friday congregation collection",
-          frequency: "WEEKLY" as const,
-          amountType: "FIXED" as const,
-          defaultAmountPaise: 1000,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Milad-un-Nabi",
-          baseCategoryCode: "ANNUAL",
-          subcategoryCode: "GENERAL",
-          description: "Annual Milad-un-Nabi celebration collection",
-          frequency: "ANNUAL" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Shab-e-Qadr",
-          baseCategoryCode: "ANNUAL",
-          subcategoryCode: "GENERAL",
-          description: "Shab-e-Qadr night collection",
-          frequency: "EVENT_BASED" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Death Collection",
-          baseCategoryCode: "GENERAL",
-          subcategoryCode: "RESTRICTED",
-          description: "Death collection for deceased family support",
-          frequency: "EVENT_BASED" as const,
-          amountType: "FIXED" as const,
-          defaultAmountPaise: 20000,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-      ];
-
-      for (const def of defaultCollectionDefinitions) {
-        const baseCategoryId = baseCategoryMap.get(def.baseCategoryCode);
-        const subcategoryId = subcategoryMap.get(def.subcategoryCode);
-
-        if (!baseCategoryId || !subcategoryId) {
-          console.log(`⚠ Skipping ${def.name} (missing taxonomy: ${def.baseCategoryCode} / ${def.subcategoryCode})`);
-          continue;
-        }
-
-        await tx.collectionDefinition.create({
-          data: {
-            masjidId: masjid.id,
-            name: def.name,
-            baseCategoryId,
-            subcategoryId,
-            description: def.description,
-            active: true,
-            frequency: def.frequency,
-            amountType: def.amountType,
-            defaultAmountPaise: def.defaultAmountPaise,
-            donorEligibility: def.donorEligibility,
-            memberAssignment: def.memberAssignment,
-            dueGeneration: def.dueGeneration,
-            settlementPolicy: def.settlementPolicy,
-          },
-        });
-      }
-
-      for (const catName of DEFAULT_EXPENSE_CATEGORIES) {
-        await tx.expenseCategory.create({ data: { masjidId: masjid.id, name: catName } });
-      }
-
+      await seedMasjidDefaults(tx, masjid.id);
       await writeAudit(tx, {
         masjidId: masjid.id,
         actorUserId: user.id,
@@ -341,11 +142,10 @@ export async function createMasjidAction(
         after: { name, slug, receiptPrefix, financialYearStartMonth },
       });
     });
-
     revalidatePath("/platform");
   } catch (err) {
     console.error("createMasjidAction failed", err);
-    return { error: "Could not create masjid." };
+    return { error: "Could not create masjid.", code: "errGeneric" };
   }
 
   redirect("/platform");
@@ -355,14 +155,19 @@ export async function createMasjidAction(
 // TWO-STEP MASJID REGISTRATION (SUPER_ADMIN only)
 // ============================================
 
-export type MasjidStep1State = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; masjidId?: string } | undefined;
-export type MasjidStep2State = { ok?: boolean; error?: string; fieldErrors?: Record<string, string> } | undefined;
+/** Field errors hold dictionary keys, so the form shows them in the admin's language. */
+export type MasjidStep1State =
+  | { ok?: boolean; error?: string; code?: PlatformKey; fieldErrors?: Record<string, PlatformKey>; masjidId?: string }
+  | undefined;
+export type MasjidStep2State =
+  | { ok?: boolean; error?: string; code?: PlatformKey; fieldErrors?: Record<string, PlatformKey> }
+  | undefined;
 
 /**
- * Step 1: Create masjid with basic details and plan selection.
- * Validates required fields including phone and email, checks global duplicates
- * against User table, creates masjid + default categories + subscription.
- * Returns masjidId to proceed to Step 2.
+ * Step 1: creates the masjid with its plan and default categories, and returns
+ * its id so the screen can move straight on to step 2 (the admin account).
+ * The masjid's own mobile and email are contact details, not logins, so they
+ * are not checked against existing user accounts.
  */
 export async function createMasjidStep1Action(
   _prev: MasjidStep1State,
@@ -371,237 +176,43 @@ export async function createMasjidStep1Action(
   const user = await requirePlatformAdmin();
 
   const name = String(formData.get("name") ?? "").trim();
-  const slug = slugify(String(formData.get("slug") ?? name));
+  const slug = slugify(String(formData.get("slug") || name));
   const receiptPrefix = String(formData.get("receiptPrefix") ?? "").trim().toUpperCase();
   const address = String(formData.get("address") ?? "").trim() || null;
-  const phone = String(formData.get("phone") ?? "").trim() || null;
+  const rawPhone = String(formData.get("phone") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim().toLowerCase() || null;
-  const financialYearStartMonth = Number(formData.get("financialYearStartMonth") ?? 4);
-  const receiptFooter =
-    String(formData.get("receiptFooter") ?? "").trim() || "Jazak Allah Khair for your contribution.";
-  const planCode = String(formData.get("planCode") ?? "TRIAL") as SubscriptionPlanCode;
+  const financialYearStartMonth = Number(formData.get("financialYearStartMonth") || 4);
+  const receiptFooter = String(formData.get("receiptFooter") ?? "").trim() || DEFAULT_RECEIPT_FOOTER;
+  const planCode = String(formData.get("planCode") || "TRIAL") as SubscriptionPlanCode;
 
-  // Validation
-  if (!name) return { error: "Name is required.", fieldErrors: { name: "Required" } };
-  if (!slug) return { error: "Slug is required.", fieldErrors: { slug: "Required" } };
-  if (receiptPrefix.length < 2 || receiptPrefix.length > 8) {
-    return { error: "Receipt prefix must be 2-8 characters.", fieldErrors: { receiptPrefix: "2-8 chars" } };
+  const fieldErrors: Record<string, PlatformKey> = {};
+  if (!name) fieldErrors.name = "errRequired";
+  if (!slug) fieldErrors.slug = "errRequired";
+  if (!/^[A-Z0-9]{2,8}$/.test(receiptPrefix)) fieldErrors.receiptPrefix = "errPrefix";
+  if (!Number.isInteger(financialYearStartMonth) || financialYearStartMonth < 1 || financialYearStartMonth > 12) {
+    fieldErrors.financialYearStartMonth = "errGeneric";
   }
-  if (!/^[A-Z0-9]+$/.test(receiptPrefix)) {
-    return { error: "Receipt prefix must be uppercase letters and digits only.", fieldErrors: { receiptPrefix: "Uppercase only" } };
-  }
-  if (financialYearStartMonth < 1 || financialYearStartMonth > 12) {
-    return { error: "Invalid financial year start month.", fieldErrors: { financialYearStartMonth: "Invalid" } };
-  }
-  if (!phone) return { error: "Phone is required.", fieldErrors: { phone: "Required" } };
-  if (!/^\d{10}$/.test(phone.replace(/^\+91/, ""))) {
-    return { error: "Enter a valid 10-digit mobile number.", fieldErrors: { phone: "Invalid format" } };
-  }
-  if (!email) return { error: "Email is required.", fieldErrors: { email: "Required" } };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { error: "Enter a valid email address.", fieldErrors: { email: "Invalid format" } };
-  }
-  if (!Object.keys(SUBSCRIPTION_PLANS).includes(planCode)) {
-    return { error: "Invalid plan selected.", fieldErrors: { planCode: "Invalid plan" } };
+  const phone = normalizeMobile(rawPhone);
+  if (!rawPhone) fieldErrors.phone = "errRequired";
+  else if (!phone) fieldErrors.phone = "errPhone";
+  if (email && !EMAIL_RE.test(email)) fieldErrors.email = "errEmail";
+  if (!Object.keys(SUBSCRIPTION_PLANS).includes(planCode)) fieldErrors.planCode = "errGeneric";
+  if (Object.keys(fieldErrors).length > 0) {
+    return { error: "Please correct the highlighted fields.", code: "errFixFields", fieldErrors };
   }
 
-  // Check slug/receiptPrefix duplicates
   const duplicate = await findDuplicate(slug, receiptPrefix, null);
-  if (duplicate) return { error: duplicate };
-
-  // Check global email/mobile duplicates against User table
-  const normalizedPhone = phone.replace(/^\+91/, "");
-  const [existingEmail, existingPhone] = await Promise.all([
-    prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } }),
-    prisma.user.findFirst({ where: { phone: normalizedPhone }, select: { id: true } }),
-  ]);
-  if (existingEmail) {
-    return { error: "This email is already registered.", fieldErrors: { email: "Already in use" } };
-  }
-  if (existingPhone) {
-    return { error: "This mobile number is already registered.", fieldErrors: { phone: "Already in use" } };
+  if (duplicate) {
+    return { error: duplicate.message, code: duplicate.code, fieldErrors: { [duplicate.field]: duplicate.code } };
   }
 
   try {
     const masjid = await prisma.$transaction(async (tx) => {
       const created = await tx.masjid.create({
-        data: {
-          name,
-          slug,
-          receiptPrefix,
-          address,
-          phone: normalizedPhone,
-          email,
-          financialYearStartMonth,
-          receiptFooter,
-          status: "ACTIVE",
-        },
+        data: { name, slug, receiptPrefix, address, phone, email, financialYearStartMonth, receiptFooter, status: "ACTIVE" },
       });
-
-      // Create default collection definitions
-      const baseCategories = await tx.baseCategory.findMany();
-      const subcategories = await tx.subcategory.findMany();
-
-      const baseCategoryMap = new Map(baseCategories.map(bc => [bc.code, bc.id]));
-      const subcategoryMap = new Map(subcategories.map(sc => [sc.code, sc.id]));
-
-      const defaultCollectionDefinitions = [
-        {
-          name: "Monthly Chanda",
-          baseCategoryCode: "MONTHLY",
-          subcategoryCode: "RECURRING_DONATION",
-          description: "Regular monthly contribution from members",
-          frequency: "MONTHLY" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "ALL_ELIGIBLE" as const,
-          dueGeneration: "AUTOMATIC" as const,
-          settlementPolicy: "OLDEST_FIRST" as const,
-        },
-        {
-          name: "Annual Chanda",
-          baseCategoryCode: "ANNUAL",
-          subcategoryCode: "RECURRING_DONATION",
-          description: "Annual contribution from members",
-          frequency: "ANNUAL" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "ALL_ELIGIBLE" as const,
-          dueGeneration: "AUTOMATIC" as const,
-          settlementPolicy: "OLDEST_FIRST" as const,
-        },
-        {
-          name: "General Donation",
-          baseCategoryCode: "GENERAL",
-          subcategoryCode: "GENERAL",
-          description: "General purpose donations from members and walk-ins",
-          frequency: "ONE_TIME" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Zakat",
-          baseCategoryCode: "ZAKAT",
-          subcategoryCode: "RESTRICTED",
-          description: "Obligatory Zakat collections (restricted purpose)",
-          frequency: "ANNUAL" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Construction Fund",
-          baseCategoryCode: "CONSTRUCTION",
-          subcategoryCode: "RESTRICTED",
-          description: "Building and infrastructure fund (restricted purpose)",
-          frequency: "EVENT_BASED" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Jumma Collection",
-          baseCategoryCode: "JUMMA",
-          subcategoryCode: "RECURRING_DONATION",
-          description: "Friday congregation collection",
-          frequency: "WEEKLY" as const,
-          amountType: "FIXED" as const,
-          defaultAmountPaise: 1000,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Milad-un-Nabi",
-          baseCategoryCode: "ANNUAL",
-          subcategoryCode: "GENERAL",
-          description: "Annual Milad-un-Nabi celebration collection",
-          frequency: "ANNUAL" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Shab-e-Qadr",
-          baseCategoryCode: "ANNUAL",
-          subcategoryCode: "GENERAL",
-          description: "Shab-e-Qadr night collection",
-          frequency: "EVENT_BASED" as const,
-          amountType: "VARIABLE" as const,
-          defaultAmountPaise: null,
-          donorEligibility: "BOTH" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-        {
-          name: "Death Collection",
-          baseCategoryCode: "GENERAL",
-          subcategoryCode: "RESTRICTED",
-          description: "Death collection for deceased family support",
-          frequency: "EVENT_BASED" as const,
-          amountType: "FIXED" as const,
-          defaultAmountPaise: 20000,
-          donorEligibility: "MEMBERS_ONLY" as const,
-          memberAssignment: "SELECTED" as const,
-          dueGeneration: "ADMIN" as const,
-          settlementPolicy: "ANY_PENDING_PERIOD" as const,
-        },
-      ];
-
-      for (const def of defaultCollectionDefinitions) {
-        const baseCategoryId = baseCategoryMap.get(def.baseCategoryCode);
-        const subcategoryId = subcategoryMap.get(def.subcategoryCode);
-
-        if (!baseCategoryId || !subcategoryId) {
-          console.log(`⚠ Skipping ${def.name} (missing taxonomy: ${def.baseCategoryCode} / ${def.subcategoryCode})`);
-          continue;
-        }
-
-        await tx.collectionDefinition.create({
-          data: {
-            masjidId: created.id,
-            name: def.name,
-            purposeCode: def.purposeCode,
-            baseCategoryId,
-            subcategoryId,
-            description: def.description,
-            active: true,
-            showInPaymentReceived: true,
-            frequency: def.frequency,
-            amountType: def.amountType,
-            defaultAmountPaise: def.defaultAmountPaise,
-            donorEligibility: def.donorEligibility,
-            memberAssignment: def.memberAssignment,
-            dueGeneration: def.dueGeneration,
-            settlementPolicy: def.settlementPolicy,
-          },
-        });
-      }
-
-      for (const catName of DEFAULT_EXPENSE_CATEGORIES) {
-        await tx.expenseCategory.create({ data: { masjidId: created.id, name: catName } });
-      }
-
-      // Create subscription for the chosen plan (pass tx for transactional consistency)
+      await seedMasjidDefaults(tx, created.id);
       await createSubscriptionForMasjid(tx, created.id, planCode);
-
       await writeAudit(tx, {
         masjidId: created.id,
         actorUserId: user.id,
@@ -610,7 +221,6 @@ export async function createMasjidStep1Action(
         entityId: created.id,
         after: { name, slug, receiptPrefix, financialYearStartMonth, planCode },
       });
-
       return created;
     });
 
@@ -618,22 +228,18 @@ export async function createMasjidStep1Action(
     return { ok: true, masjidId: masjid.id };
   } catch (err) {
     console.error("createMasjidStep1Action failed", err);
-    // Handle unique constraint races
     if (err && typeof err === "object" && "code" in err && err.code === "P2002") {
-      const target = (err as { meta?: { target?: string[] } }).meta?.target?.[0];
-      if (target === "email") return { error: "This email is already registered.", fieldErrors: { email: "Already in use" } };
-      if (target === "phone") return { error: "This mobile number is already registered.", fieldErrors: { phone: "Already in use" } };
-      if (target === "slug") return { error: "A masjid with this slug already exists.", fieldErrors: { slug: "Taken" } };
-      if (target === "receiptPrefix") return { error: "A masjid with this receipt prefix already exists.", fieldErrors: { receiptPrefix: "Taken" } };
+      const target = String((err as { meta?: { target?: string[] } }).meta?.target?.[0] ?? "");
+      if (target === "slug") return { error: "A masjid with this slug already exists.", code: "errSlugTaken", fieldErrors: { slug: "errSlugTaken" } };
+      if (target === "receiptPrefix") return { error: "A masjid with this receipt prefix already exists.", code: "errPrefixTaken", fieldErrors: { receiptPrefix: "errPrefixTaken" } };
     }
-    return { error: "Could not create masjid." };
+    return { error: "Could not create masjid.", code: "errGeneric" };
   }
 }
 
 /**
- * Step 2: Create initial Masjid Admin account.
- * Validates admin details, checks global email/mobile duplicates again (race-safe),
- * creates User with hashed password, creates MasjidUser ADMIN membership.
+ * Step 2: creates a Masjid Admin account for a masjid. Also used later, from
+ * the masjid's page, for a masjid that was left without an admin.
  */
 export async function createMasjidStep2Action(
   _prev: MasjidStep2State,
@@ -644,76 +250,52 @@ export async function createMasjidStep2Action(
   const masjidId = String(formData.get("masjidId") ?? "");
   const adminName = String(formData.get("adminName") ?? "").trim();
   const adminEmail = String(formData.get("adminEmail") ?? "").trim().toLowerCase();
-  const adminPhone = String(formData.get("adminPhone") ?? "").trim();
+  const rawPhone = String(formData.get("adminPhone") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   const confirmPassword = String(formData.get("confirmPassword") ?? "");
 
-  // Validation
-  if (!masjidId) return { error: "Invalid request: masjidId missing." };
-  if (!adminName) return { error: "Admin name is required.", fieldErrors: { adminName: "Required" } };
-  if (!adminEmail) return { error: "Admin email is required.", fieldErrors: { adminEmail: "Required" } };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-    return { error: "Enter a valid email address.", fieldErrors: { adminEmail: "Invalid format" } };
-  }
-  if (!adminPhone) return { error: "Admin mobile is required.", fieldErrors: { adminPhone: "Required" } };
-  if (!/^\d{10}$/.test(adminPhone.replace(/^\+91/, ""))) {
-    return { error: "Enter a valid 10-digit mobile number.", fieldErrors: { adminPhone: "Invalid format" } };
-  }
-  if (!password) return { error: "Password is required.", fieldErrors: { password: "Required" } };
-  if (password.length < 8) {
-    return { error: "Password must be at least 8 characters.", fieldErrors: { password: "Too short" } };
-  }
-  if (password !== confirmPassword) {
-    return { error: "Passwords do not match.", fieldErrors: { confirmPassword: "Mismatch" } };
+  if (!masjidId) return { error: "Invalid request: masjidId missing.", code: "errGeneric" };
+
+  const fieldErrors: Record<string, PlatformKey> = {};
+  if (!adminName) fieldErrors.adminName = "errRequired";
+  if (!adminEmail) fieldErrors.adminEmail = "errRequired";
+  else if (!EMAIL_RE.test(adminEmail)) fieldErrors.adminEmail = "errEmail";
+  const adminPhone = normalizeMobile(rawPhone);
+  if (!rawPhone) fieldErrors.adminPhone = "errRequired";
+  else if (!adminPhone) fieldErrors.adminPhone = "errPhone";
+  if (password.length < 8) fieldErrors.password = "errPasswordShort";
+  else if (password !== confirmPassword) fieldErrors.confirmPassword = "errPasswordMismatch";
+  if (Object.keys(fieldErrors).length > 0) {
+    return { error: "Please correct the highlighted fields.", code: "errFixFields", fieldErrors };
   }
 
-  // Verify masjid exists
-  const masjid = await prisma.masjid.findUnique({ where: { id: masjidId } });
-  if (!masjid) return { error: "Masjid not found." };
+  const masjid = await prisma.masjid.findUnique({ where: { id: masjidId }, select: { id: true, deletedAt: true } });
+  if (!masjid) return { error: "Masjid not found.", code: "errNotFound" };
+  if (masjid.deletedAt) return { error: "This masjid is deleted.", code: "errDeletedMasjid" };
 
-  // Race-safe global duplicate checks
-  const normalizedPhone = adminPhone.replace(/^\+91/, "");
+  // Email and mobile identify a login, so they must be unique across all users.
   const [existingEmail, existingPhone] = await Promise.all([
     prisma.user.findFirst({ where: { email: { equals: adminEmail, mode: "insensitive" } }, select: { id: true } }),
-    prisma.user.findFirst({ where: { phone: normalizedPhone }, select: { id: true } }),
+    prisma.user.findFirst({ where: { phone: adminPhone! }, select: { id: true } }),
   ]);
-  if (existingEmail) {
-    return { error: "This email is already registered.", fieldErrors: { adminEmail: "Already in use" } };
-  }
-  if (existingPhone) {
-    return { error: "This mobile number is already registered.", fieldErrors: { adminPhone: "Already in use" } };
-  }
+  if (existingEmail) return { error: "This email is already registered.", code: "errEmailTaken", fieldErrors: { adminEmail: "errEmailTaken" } };
+  if (existingPhone) return { error: "This mobile number is already registered.", code: "errPhoneTaken", fieldErrors: { adminPhone: "errPhoneTaken" } };
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Create User account
       const createdUser = await tx.user.create({
-        data: {
-          name: adminName,
-          email: adminEmail,
-          phone: normalizedPhone,
-          passwordHash: await hashPassword(password),
-        },
+        data: { name: adminName, email: adminEmail, phone: adminPhone, passwordHash: await hashPassword(password) },
       });
-
-      // Create MasjidUser ADMIN membership
       await tx.masjidUser.create({
-        data: {
-          masjidId,
-          userId: createdUser.id,
-          role: "ADMIN",
-          status: "ACTIVE",
-          joinedAt: new Date(),
-        },
+        data: { masjidId, userId: createdUser.id, role: "ADMIN", status: "ACTIVE", joinedAt: new Date() },
       });
-
       await writeAudit(tx, {
         masjidId,
         actorUserId: user.id,
         action: "masjid.admin.create",
         entityType: "MasjidUser",
         entityId: createdUser.id,
-        after: { adminEmail, adminPhone: normalizedPhone, role: "ADMIN" },
+        after: { adminEmail, adminPhone, role: "ADMIN" },
       });
     });
 
@@ -723,16 +305,18 @@ export async function createMasjidStep2Action(
   } catch (err) {
     console.error("createMasjidStep2Action failed", err);
     if (err && typeof err === "object" && "code" in err && err.code === "P2002") {
-      const target = (err as { meta?: { target?: string[] } }).meta?.target?.[0];
-      if (target === "email") return { error: "This email is already registered.", fieldErrors: { adminEmail: "Already in use" } };
-      if (target === "phone") return { error: "This mobile number is already registered.", fieldErrors: { adminPhone: "Already in use" } };
+      const target = String((err as { meta?: { target?: string[] } }).meta?.target?.[0] ?? "");
+      if (target === "email") return { error: "This email is already registered.", code: "errEmailTaken", fieldErrors: { adminEmail: "errEmailTaken" } };
+      if (target === "phone") return { error: "This mobile number is already registered.", code: "errPhoneTaken", fieldErrors: { adminPhone: "errPhoneTaken" } };
     }
-    return { error: "Could not create admin account." };
+    return { error: "Could not create admin account.", code: "errGeneric" };
   }
 }
 
 /**
- * Updates a masjid's details, including its status.
+ * Updates a masjid's details. The status is NOT edited here: the form used to
+ * carry it, and a lost field silently re-activated suspended masjids. Suspend
+ * and activate have their own confirmed buttons (setMasjidStatusAction).
  */
 export async function updateMasjidAction(
   _prev: MasjidActionState,
@@ -741,62 +325,62 @@ export async function updateMasjidAction(
   const user = await requirePlatformAdmin();
 
   const masjidId = String(formData.get("masjidId") ?? "");
-  if (!masjidId) return { error: "Invalid request." };
+  if (!masjidId) return { error: "Invalid request.", code: "errGeneric" };
 
   const name = String(formData.get("name") ?? "").trim();
-  const slug = slugify(String(formData.get("slug") ?? name));
+  const slug = slugify(String(formData.get("slug") || name));
   const receiptPrefix = String(formData.get("receiptPrefix") ?? "").trim().toUpperCase();
   const address = String(formData.get("address") ?? "").trim() || null;
-  const phone = String(formData.get("phone") ?? "").trim() || null;
+  const rawPhone = String(formData.get("phone") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim().toLowerCase() || null;
-  const financialYearStartMonth = Number(formData.get("financialYearStartMonth") ?? 4);
-  const receiptFooter =
-    String(formData.get("receiptFooter") ?? "").trim() || "Jazak Allah Khair for your contribution.";
-  const status = String(formData.get("status") ?? "ACTIVE");
+  const financialYearStartMonth = Number(formData.get("financialYearStartMonth") || 4);
+  const receiptFooter = String(formData.get("receiptFooter") ?? "").trim() || DEFAULT_RECEIPT_FOOTER;
 
   const invalid = validateMasjidFields({ name, slug, receiptPrefix, financialYearStartMonth });
-  if (invalid) return { error: invalid };
-  if (!["ACTIVE", "SUSPENDED"].includes(status)) return { error: "Invalid status." };
+  if (invalid) return { error: invalid.message, code: invalid.code };
+  const phone = rawPhone ? normalizeMobile(rawPhone) : null;
+  if (rawPhone && !phone) return { error: "Enter a valid 10-digit mobile number.", code: "errPhone" };
+  if (email && !EMAIL_RE.test(email)) return { error: "Enter a valid email address.", code: "errEmail" };
 
   const duplicate = await findDuplicate(slug, receiptPrefix, masjidId);
-  if (duplicate) return { error: duplicate };
+  if (duplicate) return { error: duplicate.message, code: duplicate.code };
 
   const existing = await prisma.masjid.findUnique({
     where: { id: masjidId },
-    select: { name: true, slug: true, receiptPrefix: true, address: true, phone: true, email: true, financialYearStartMonth: true, receiptFooter: true, status: true },
+    select: { name: true, slug: true, receiptPrefix: true, address: true, phone: true, email: true, financialYearStartMonth: true, receiptFooter: true, deletedAt: true },
   });
-  if (!existing) return { error: "Masjid not found." };
+  if (!existing) return { error: "Masjid not found.", code: "errNotFound" };
+  if (existing.deletedAt) return { error: "This masjid is deleted.", code: "errDeletedMasjid" };
+  const before = {
+    name: existing.name,
+    slug: existing.slug,
+    receiptPrefix: existing.receiptPrefix,
+    address: existing.address,
+    phone: existing.phone,
+    email: existing.email,
+    financialYearStartMonth: existing.financialYearStartMonth,
+    receiptFooter: existing.receiptFooter,
+  };
 
   try {
     await prisma.$transaction(async (tx) => {
       await tx.masjid.update({
         where: { id: masjidId },
-        data: {
-          name,
-          slug,
-          receiptPrefix,
-          address,
-          phone,
-          email,
-          financialYearStartMonth,
-          receiptFooter,
-          status,
-        },
+        data: { name, slug, receiptPrefix, address, phone, email, financialYearStartMonth, receiptFooter },
       });
-
       await writeAudit(tx, {
         masjidId,
         actorUserId: user.id,
         action: "masjid.update",
         entityType: "Masjid",
         entityId: masjidId,
-        before: { name: existing.name, slug: existing.slug, receiptPrefix: existing.receiptPrefix, address: existing.address, phone: existing.phone, email: existing.email, financialYearStartMonth: existing.financialYearStartMonth, receiptFooter: existing.receiptFooter, status: existing.status },
-        after: { name, slug, receiptPrefix, address, phone, email, financialYearStartMonth, receiptFooter, status },
+        before,
+        after: { name, slug, receiptPrefix, address, phone, email, financialYearStartMonth, receiptFooter },
       });
     });
   } catch (err) {
     console.error("updateMasjidAction failed", err);
-    return { error: "Could not update masjid." };
+    return { error: "Could not update masjid.", code: "errGeneric" };
   }
 
   revalidatePath("/platform");
@@ -817,17 +401,17 @@ function validateMasjidFields(fields: {
   slug: string;
   receiptPrefix: string;
   financialYearStartMonth: number;
-}): string | null {
-  if (!fields.name) return "Name is required.";
-  if (!fields.slug) return "Slug is required.";
+}): { message: string; code: PlatformKey } | null {
+  if (!fields.name) return { message: "Name is required.", code: "errRequired" };
+  if (!fields.slug) return { message: "Slug is required.", code: "errRequired" };
   if (fields.receiptPrefix.length < 2 || fields.receiptPrefix.length > 8) {
-    return "Receipt prefix must be 2-8 characters.";
+    return { message: "Receipt prefix must be 2-8 characters.", code: "errPrefix" };
   }
   if (!/^[A-Z0-9]+$/.test(fields.receiptPrefix)) {
-    return "Receipt prefix must be uppercase letters and digits only.";
+    return { message: "Receipt prefix must be uppercase letters and digits only.", code: "errPrefix" };
   }
-  if (fields.financialYearStartMonth < 1 || fields.financialYearStartMonth > 12) {
-    return "Invalid financial year start month.";
+  if (!Number.isInteger(fields.financialYearStartMonth) || fields.financialYearStartMonth < 1 || fields.financialYearStartMonth > 12) {
+    return { message: "Invalid financial year start month.", code: "errGeneric" };
   }
   return null;
 }
@@ -836,14 +420,14 @@ async function findDuplicate(
   slug: string,
   receiptPrefix: string,
   excludeMasjidId: string | null,
-): Promise<string | null> {
+): Promise<{ message: string; code: PlatformKey; field: "slug" | "receiptPrefix" } | null> {
   const where = excludeMasjidId ? { NOT: { id: excludeMasjidId } } : {};
   const [existingSlug, existingPrefix] = await Promise.all([
-    prisma.masjid.findFirst({ where: { slug, ...where } }),
-    prisma.masjid.findFirst({ where: { receiptPrefix, ...where } }),
+    prisma.masjid.findFirst({ where: { slug, ...where }, select: { id: true } }),
+    prisma.masjid.findFirst({ where: { receiptPrefix, ...where }, select: { id: true } }),
   ]);
-  if (existingSlug) return "A masjid with this slug already exists.";
-  if (existingPrefix) return "A masjid with this receipt prefix already exists.";
+  if (existingSlug) return { message: "A masjid with this slug already exists.", code: "errSlugTaken", field: "slug" };
+  if (existingPrefix) return { message: "A masjid with this receipt prefix already exists.", code: "errPrefixTaken", field: "receiptPrefix" };
   return null;
 }
 
