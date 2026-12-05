@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { PageHeader } from "@/components/ui";
 import { DueGenerationWizard } from "./wizard";
 import { wizardStrings } from "./strings";
+import { isJummaDefinition } from "@/lib/dues-generation";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function DueGenerationWizardPage({
         frequency: true,
         defaultAmountPaise: true,
         memberAssignment: true,
+        baseCategory: { select: { code: true } },
       },
     }),
     prisma.member.findMany({
@@ -39,14 +41,18 @@ export default async function DueGenerationWizardPage({
     }),
   ]);
 
+  // Jumma is not generated per member, so it is not offered here.
+  const generatable = collectionDefinitions.filter((d) => !isJummaDefinition(d)).map(({ baseCategory: _b, ...d }) => d);
+
   return (
     <>
       <PageHeader title={t("generateDues")} description={wizardStrings(locale).pageDesc} />
       <DueGenerationWizard
         strings={wizardStrings(locale)}
         locale={locale}
-        collectionDefinitions={collectionDefinitions}
+        collectionDefinitions={generatable}
         members={members}
+        canEditDefinitions={can(user.role, "settings:write")}
         initialCategoryId={sp.collection}
         initialSlot={sp.slot}
       />

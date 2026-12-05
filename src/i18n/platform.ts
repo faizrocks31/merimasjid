@@ -131,6 +131,8 @@ const en = {
   // Edit
   editTitle: "Edit masjid",
   statusChangeHint: "To suspend or activate, use the buttons on the masjid page.",
+  planChangeHint: "Changing the plan starts it today. Paid plans run for 1 month from today.",
+  planChangeWarn: "The plan will change from {from} to {to} when you save.",
 
   // Detail
   detailStatus: "Status",
@@ -308,6 +310,8 @@ const hi: Record<PlatformKey, string> = {
 
   editTitle: "मस्जिद बदलें",
   statusChangeHint: "रोकने या चालू करने के लिए मस्जिद के पेज के बटन इस्तेमाल करें।",
+  planChangeHint: "प्लान बदलने पर नया प्लान आज से शुरू होगा। पेड प्लान आज से 1 महीने चलता है।",
+  planChangeWarn: "सेव करने पर प्लान {from} से बदलकर {to} हो जाएगा।",
 
   detailStatus: "स्थिति",
   detailPlan: "प्लान",
@@ -472,6 +476,13 @@ export const EDIT_KEYS = [
   "financialYear",
   "receiptFooter",
   "statusChangeHint",
+  "plan",
+  "planTRIAL",
+  "planSTARTER",
+  "planPROFESSIONAL",
+  "planENTERPRISE",
+  "planChangeHint",
+  "planChangeWarn",
   "cancel",
   "save",
   "saving",

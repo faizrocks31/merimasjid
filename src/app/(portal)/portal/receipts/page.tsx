@@ -6,15 +6,27 @@ import { formatDate } from "@/lib/dates";
 import { PAYMENT_MODE_LABELS } from "@/lib/constants";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { PaymentStatusBadge } from "@/components/status-badges";
+import { prisma } from "@/lib/db";
+import { cn } from "@/lib/cn";
 import { portalSummary, requirePortalMember } from "@/modules/portal/queries";
+import { parseYearParam, receiptYears } from "@/modules/portal/receipt-years";
 
 export const dynamic = "force-dynamic";
 
-export default async function PortalReceiptsPage() {
+export default async function PortalReceiptsPage({ searchParams }: { searchParams: Promise<{ year?: string | string[] }> }) {
   const { user, member } = await requirePortalMember();
   const { t, locale } = await getDictionary();
   const summary = await portalSummary(member.id, user.masjidId!, locale);
-  const ok = summary.payments.filter((p) => p.status === "SUCCESS");
+
+  // Years in which this masjid has generated dues (India time), oldest first.
+  const rows = await prisma.$queryRaw<{ y: number }[]>`
+    SELECT DISTINCT EXTRACT(YEAR FROM ("periodStart" AT TIME ZONE 'Asia/Kolkata'))::int AS y
+    FROM "DuesPeriod" WHERE "masjidId" = ${user.masjidId!} ORDER BY y`;
+  const years = rows.map((r) => Number(r.y));
+  const selectedYear = parseYearParam((await searchParams).year, years);
+  const visible = selectedYear === null ? summary.payments : summary.payments.filter((p) => receiptYears(p).includes(selectedYear));
+
+  const ok = visible.filter((p) => p.status === "SUCCESS");
   const total = ok.reduce((s, p) => s + p.amountPaise, 0);
   const last = ok[0] ?? null;
 
@@ -44,13 +56,37 @@ export default async function PortalReceiptsPage() {
         </div>
       </section>
 
-      {summary.payments.length === 0 ? (
+      {years.length > 0 ? (
+        <nav aria-label={t("year")} className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          <ul className="flex w-max gap-2">
+            {[null, ...years].map((y) => {
+              const active = y === selectedYear;
+              return (
+                <li key={y ?? "all"}>
+                  <Link
+                    href={y === null ? "/portal/receipts" : `/portal/receipts?year=${y}`}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "num flex min-h-[40px] items-center rounded-full border px-4 text-sm font-semibold",
+                      active ? "border-transparent bg-[#4f46e5] text-white" : "border-[var(--border-subtle)] bg-white text-[var(--ink)]",
+                    )}
+                  >
+                    {y === null ? t("allStatus") : y}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      ) : null}
+
+      {visible.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-raised)]">
           <EmptyState title={t("noData")} description={t("taxNote")} />
         </div>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
-          {summary.payments.map((p) => {
+          {visible.map((p) => {
             const good = p.status === "SUCCESS";
             return (
               <li key={p.id} className="rounded-2xl border border-[var(--border-subtle)] border-s-4 bg-[var(--surface-raised)] p-3.5 shadow-sm" style={{ borderInlineStartColor: good ? "#10b981" : "#94a3b8" }}>

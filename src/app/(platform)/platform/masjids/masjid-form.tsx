@@ -8,6 +8,8 @@ import { Button, Input, Textarea } from "@/components/ui";
 import { FormAlert, FormField, NativeSelect, useKeepValuesSubmit } from "./form-bits";
 import type { EDIT_KEYS } from "@/i18n/platform";
 
+const PLANS = ["TRIAL", "STARTER", "PROFESSIONAL", "ENTERPRISE"] as const;
+
 type Labels = Record<(typeof EDIT_KEYS)[number], string>;
 
 interface MasjidFormValues {
@@ -20,6 +22,8 @@ interface MasjidFormValues {
   email: string | null;
   financialYearStartMonth: number;
   receiptFooter: string | null;
+  /** Current plan code, or "" when the masjid has no live plan. */
+  planCode: string;
   /** How many receipts already carry the current prefix. */
   receiptCount: number;
 }
@@ -36,6 +40,9 @@ export function PlatformMasjidForm({ masjid, t }: { masjid: MasjidFormValues; t:
   const onSubmit = useKeepValuesSubmit(formAction);
   const [prefix, setPrefix] = useState(masjid.receiptPrefix);
   const prefixChanged = prefix !== masjid.receiptPrefix && masjid.receiptCount > 0;
+  const [planCode, setPlanCode] = useState(masjid.planCode || "TRIAL");
+  const planChanged = planCode !== (masjid.planCode || "TRIAL");
+  const planLabel = (code: string) => t[`plan${code}` as keyof Labels] ?? code;
   const months = t.months.split(",");
 
   return (
@@ -91,6 +98,21 @@ export function PlatformMasjidForm({ masjid, t }: { masjid: MasjidFormValues; t:
           ))}
         </NativeSelect>
       </FormField>
+
+      <FormField label={t.plan} htmlFor="planCode" hint={t.planChangeHint}>
+        <NativeSelect id="planCode" name="planCode" value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
+          {PLANS.map((code) => (
+            <option key={code} value={code}>
+              {planLabel(code)}
+            </option>
+          ))}
+        </NativeSelect>
+      </FormField>
+      {planChanged ? (
+        <p role="status" className="rounded-lg border border-[#efdcb8] bg-[var(--warning-soft)] px-3 py-2 text-sm text-[var(--warning)]">
+          {t.planChangeWarn.replace("{from}", planLabel(masjid.planCode || "TRIAL")).replace("{to}", planLabel(planCode))}
+        </p>
+      ) : null}
 
       <FormField label={t.receiptFooter} htmlFor="receiptFooter" optional={t.optional}>
         <Textarea id="receiptFooter" name="receiptFooter" rows={2} defaultValue={masjid.receiptFooter ?? ""} />

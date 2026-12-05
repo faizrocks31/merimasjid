@@ -40,6 +40,7 @@ import { loadReceipt } from "@/modules/receipts/load";
 import { GET as exportTransactions } from "@/app/api/exports/transactions/route";
 import { assignHouseholdsAction } from "@/modules/collections/actions";
 import { generateDuesPeriods } from "@/lib/dues";
+import { searchMemberDues } from "@/modules/collections/member-dues";
 
 // ---------------------------------------------------------------------------
 // Cookie jar: lets the test sign in as a specific user.
@@ -379,6 +380,44 @@ describe("Super Admin platform operations", () => {
       const after = await prisma.masjid.findUnique({ where: { id: fx.masjidB } });
       expect(after?.address).toBe("Changed Road");
       expect(after?.status).toBe("SUSPENDED");
+    } finally {
+      await prisma.masjid.update({ where: { id: fx.masjidB }, data: { status: "ACTIVE" } });
+    }
+  });
+
+  it("editing a masjid can change its plan, only that masjid, and keeps a suspended status", async () => {
+    await signInAsSuperAdmin();
+    await prisma.masjid.update({ where: { id: fx.masjidB }, data: { status: "SUSPENDED" } });
+    const otherBefore = await prisma.subscription.count({ where: { masjidId: fx.masjidA } });
+    try {
+      const current = (await prisma.masjid.findUnique({ where: { id: fx.masjidB } }))!;
+      const build = (plan: string) => {
+        const f = new FormData();
+        f.set("masjidId", fx.masjidB);
+        f.set("name", current.name);
+        f.set("slug", current.slug);
+        f.set("receiptPrefix", current.receiptPrefix);
+        f.set("financialYearStartMonth", String(current.financialYearStartMonth));
+        f.set("planCode", plan);
+        return f;
+      };
+      await expect(updateMasjidAction(undefined, build("PROFESSIONAL"))).rejects.toThrow(/NEXT_REDIRECT/);
+      const live = await prisma.subscription.findFirst({ where: { masjidId: fx.masjidB, status: { not: "CANCELLED" } } });
+      expect(live?.planCode).toBe("PROFESSIONAL");
+      expect(live?.endsAt).toBeInstanceOf(Date);
+      const after = await prisma.masjid.findUnique({ where: { id: fx.masjidB } });
+      expect(after?.status).toBe("SUSPENDED");
+      expect(after?.maxMembers).toBe(2000);
+      expect(await prisma.subscription.count({ where: { masjidId: fx.masjidA } })).toBe(otherBefore);
+
+      // Saving again with the same plan does not create another subscription.
+      const count = await prisma.subscription.count({ where: { masjidId: fx.masjidB } });
+      await expect(updateMasjidAction(undefined, build("PROFESSIONAL"))).rejects.toThrow(/NEXT_REDIRECT/);
+      expect(await prisma.subscription.count({ where: { masjidId: fx.masjidB } })).toBe(count);
+
+      // An unknown plan is refused.
+      const bad = await updateMasjidAction(undefined, build("GOLD"));
+      expect(bad?.error).toBeTruthy();
     } finally {
       await prisma.masjid.update({ where: { id: fx.masjidB }, data: { status: "ACTIVE" } });
     }
@@ -1240,6 +1279,38 @@ describe("Edge cases: PaymentAllocation cross-tenant protection", () => {
     await prisma.payment.delete({ where: { id: payment.id } });
     await prisma.duesPeriod.delete({ where: { id: period.id } });
     await prisma.contributionPlan.delete({ where: { id: plan.id } });
+  });
+
+  it("due-status member search lists all of that member's dues and never another masjid's", async () => {
+    const a = (await prisma.member.findUnique({ where: { id: fx.memberA } }))!;
+    const due = (start: string, end: string, due: string) =>
+      prisma.duesPeriod.create({
+        data: {
+          masjidId: fx.masjidA,
+          memberId: fx.memberA,
+          collectionDefinitionId: fx.collectionDefinitionA,
+          periodStart: new Date(start),
+          periodEnd: new Date(end),
+          dueDate: new Date(due),
+          expectedAmountPaise: 10000,
+        },
+      });
+    const d1 = await due("2093-05-01T00:00:00Z", "2093-05-31T00:00:00Z", "2093-05-10T00:00:00Z");
+    const d2 = await due("2094-06-01T00:00:00Z", "2094-06-30T00:00:00Z", "2094-06-10T00:00:00Z");
+    try {
+      const found = await searchMemberDues(fx.masjidA, "member of a", "en");
+      const mine = found.find((m) => m.memberId === fx.memberA);
+      expect(mine?.dues.map((d) => d.id).sort()).toEqual([d1.id, d2.id].sort());
+      expect(mine?.totalOutstandingPaise).toBe(20000);
+      expect(mine?.dues.every((d) => d.status === "PENDING")).toBe(true);
+      // Also found by member number; one character is too short to search.
+      expect((await searchMemberDues(fx.masjidA, a.memberNo)).some((m) => m.memberId === fx.memberA)).toBe(true);
+      expect(await searchMemberDues(fx.masjidA, "m")).toEqual([]);
+      // Masjid B cannot see masjid A's member or dues.
+      expect((await searchMemberDues(fx.masjidB, "member of a")).length).toBe(0);
+    } finally {
+      await prisma.duesPeriod.deleteMany({ where: { id: { in: [d1.id, d2.id] } } });
+    }
   });
 
   it("Cannot create allocation to another masjid's collection event", async () => {

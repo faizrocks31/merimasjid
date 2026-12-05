@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { ROLES } from "@/lib/constants";
 import { prisma } from "@/lib/db";
+import { getSubscription } from "@/lib/subscription";
 import { getPlatformDictionary, pickStrings, EDIT_KEYS } from "@/i18n/platform";
 import { Card, PageHeader } from "@/components/ui";
 import { PlatformMasjidForm } from "../../masjid-form";
@@ -22,6 +23,7 @@ export default async function EditMasjidPage({ params }: { params: Promise<{ id:
   if (masjid.deletedAt) redirect(`/platform/masjids/${masjid.id}`);
 
   const { t } = await getPlatformDictionary();
+  const subscription = await getSubscription(masjid.id);
 
   return (
     <>
@@ -39,6 +41,7 @@ export default async function EditMasjidPage({ params }: { params: Promise<{ id:
             email: masjid.email,
             financialYearStartMonth: masjid.financialYearStartMonth,
             receiptFooter: masjid.receiptFooter,
+            planCode: subscription && subscription.status !== "CANCELLED" ? subscription.planCode : "",
             receiptCount: masjid._count.payments,
           }}
         />

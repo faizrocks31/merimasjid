@@ -8,6 +8,7 @@ import { requireWritableStaff as requireStaff } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions";
 import { memberSchema } from "@/lib/validation";
 import { parseISODate } from "@/lib/dates";
+import { isRealDate } from "@/modules/members/new-member-validation";
 import { nextMemberNumber } from "@/lib/receipts/numbering";
 import { writeAudit } from "@/modules/audit/write";
 import { hashPassword } from "@/lib/auth";
@@ -44,6 +45,10 @@ function parse(formData: FormData) {
     portalPassword: String(formData.get("portalPassword") ?? ""),
     idempotencyKey: String(formData.get("idempotencyKey") ?? ""),
   });
+}
+
+function todayInIst(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 }
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -126,6 +131,12 @@ export async function createMemberAction(_prev: MemberFormState, formData: FormD
     return { error: parsed.error.issues[0]?.message, fieldErrors: fieldErrorsOf(parsed.error.issues) };
   }
   const input = parsed.data;
+
+  // A join date must be a real day (2026-02-31 is not) and not in the future.
+  if (input.joinDate && (!isRealDate(input.joinDate) || input.joinDate > todayInIst())) {
+    const message = isRealDate(input.joinDate) ? "The join date cannot be in the future." : "This date does not exist.";
+    return { error: message, fieldErrors: { joinDate: message } };
+  }
 
   const portalEmail = input.email?.trim().toLowerCase();
   const portalPhone = input.phone;

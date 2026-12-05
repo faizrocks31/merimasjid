@@ -200,23 +200,41 @@ function NewEventForm({ s, collections, members }: { s: EventStrings; collection
             {memberMode === "some" ? (
               <div className="mt-2 space-y-2 rounded-lg border border-[var(--border-tile)] bg-[var(--surface-field)] p-3">
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted-new)]" />
+                  <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted-new)]" />
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder={s.searchMembers}
-                    className="h-10 w-full rounded-lg border border-[var(--border-tile)] bg-[var(--surface-card)] pl-9 pr-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-[var(--border-tile)] bg-[var(--surface-card)] ps-9 pe-3 text-sm"
                   />
                 </div>
-                <p className="text-xs text-[var(--ink-muted-new)]">{picked.length} {s.selected}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPicked((p) => [...new Set([...p, ...filtered.map((m) => m.id)])])}
+                    disabled={filtered.length === 0}
+                    className="min-h-[40px] rounded-lg border border-[var(--border-tile)] bg-[var(--surface-card)] px-3 text-sm font-semibold text-[var(--brand-primary)] disabled:opacity-50"
+                  >
+                    {s.selectAll} (<span className="num">{filtered.length}</span>)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPicked([])}
+                    disabled={picked.length === 0}
+                    className="min-h-[40px] rounded-lg border border-[var(--border-tile)] bg-[var(--surface-card)] px-3 text-sm font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+                  >
+                    {s.clearAll}
+                  </button>
+                  <p className="ms-auto text-xs text-[var(--ink-muted-new)]"><span className="num">{picked.length}</span> {s.selected}</p>
+                </div>
                 <div className="max-h-52 space-y-1 overflow-y-auto">
                   {filtered.map((m) => (
-                    <label key={m.id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-[var(--surface-card)]">
+                    <label key={m.id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2.5 hover:bg-[var(--surface-card)]">
                       <input
                         type="checkbox"
                         checked={picked.includes(m.id)}
                         onChange={(e) => setPicked((p) => (e.target.checked ? [...p, m.id] : p.filter((id) => id !== m.id)))}
-                        className="h-4 w-4"
+                        className="h-5 w-5"
                       />
                       <span className="text-sm text-[var(--ink-primary)]">{m.fullName}</span>
                       <span className="num ml-auto text-xs text-[var(--ink-muted-new)]">{m.memberNo}</span>

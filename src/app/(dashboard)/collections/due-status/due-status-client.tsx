@@ -1,13 +1,12 @@
 "use client";
 
 import { useState, useMemo, useTransition, useEffect } from "react";
-import { Search, Filter, Download, Calendar, Database, Users, Clock, Eye, ChevronDown, ChevronUp } from "lucide-react";
+import { Search, Filter, RefreshCw, X, User } from "lucide-react";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardContent,
-  Select,
   Table,
   TableHeader,
   TableRow,
@@ -21,6 +20,23 @@ import {
 import { cn } from "@/lib/cn";
 import { formatPaise } from "@/lib/money";
 import { COLLECTION_FREQUENCY } from "@/lib/constants";
+import { formatDate } from "@/lib/dates";
+import type { MemberDuesResult } from "@/modules/collections/member-dues";
+
+/** A native select: easy to tap and reliable on every phone. */
+function NativeField({ label, children, className, ...props }: { label: string } & React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <label className={cn("block min-w-0", className)}>
+      <span className="mb-1 block text-sm font-medium text-[var(--ink-primary)]">{label}</span>
+      <select
+        className="h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-base text-[var(--ink)] focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-soft)]"
+        {...props}
+      >
+        {children}
+      </select>
+    </label>
+  );
+}
 
 type CollectionDefinition = {
   id: string;
@@ -97,6 +113,33 @@ export function DueStatusOverviewClient({
   const [showPeriodDetail, setShowPeriodDetail] = useState(false);
   const [, startTransition] = useTransition();
 
+  // The search box updates at once; requests wait until typing pauses.
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(id);
+  }, [searchTerm]);
+
+  // Typing a member's name lists every due of that member, in any collection.
+  const [memberData, setMemberData] = useState<{ key: string; members: MemberDuesResult[] }>({ key: "", members: [] });
+  const searching = debouncedSearch.length >= 2;
+  const memberKey = `${debouncedSearch}|${memberStatusFilter}`;
+  const memberLoading = searching && memberData.key !== memberKey;
+  const memberResults = searching && memberData.key === memberKey ? memberData.members : [];
+  useEffect(() => {
+    if (!searching) return;
+    const controller = new AbortController();
+    fetch(
+      `/api/collections/due-status/member?search=${encodeURIComponent(debouncedSearch)}` +
+        (memberStatusFilter ? `&memberStatus=${memberStatusFilter}` : ""),
+      { signal: controller.signal },
+    )
+      .then((r) => (r.ok ? r.json() : { members: [] }))
+      .then((d) => setMemberData({ key: memberKey, members: d.members ?? [] }))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [debouncedSearch, memberStatusFilter, searching, memberKey]);
+
   const selectedCollection = collectionDefinitions.find((c) => c.id === selectedCollectionId);
 
   const frequencyLabels: Record<string, string> = {
@@ -144,7 +187,7 @@ export function DueStatusOverviewClient({
         const response = await fetch(
           `/api/collections/due-status/periods?collectionId=${selectedCollectionId}&year=${selectedYear}` +
           (selectedFrequency ? `&frequency=${selectedFrequency}` : "") +
-          (searchTerm ? `&search=${encodeURIComponent(searchTerm)}` : "") +
+          (debouncedSearch ? `&search=${encodeURIComponent(debouncedSearch)}` : "") +
           (memberStatusFilter ? `&memberStatus=${memberStatusFilter}` : "")
         );
         if (response.ok) {
@@ -160,7 +203,7 @@ export function DueStatusOverviewClient({
   };
 
   // Fetch periods when filters change
-  const fetchPeriodsKey = `${selectedCollectionId}-${selectedYear}-${selectedFrequency}-${searchTerm}-${memberStatusFilter}`;
+  const fetchPeriodsKey = `${selectedCollectionId}-${selectedYear}-${selectedFrequency}-${debouncedSearch}-${memberStatusFilter}`;
   const [lastFetchPeriodsKey, setLastFetchPeriodsKey] = useState("");
 
   useEffect(() => {
@@ -168,7 +211,7 @@ export function DueStatusOverviewClient({
       setLastFetchPeriodsKey(fetchPeriodsKey);
       fetchPeriods();
     }
-  }, [fetchPeriodsKey, lastFetchPeriodsKey, selectedCollectionId, selectedYear, selectedFrequency, searchTerm, memberStatusFilter]);
+  }, [fetchPeriodsKey, lastFetchPeriodsKey, selectedCollectionId, selectedYear, selectedFrequency, debouncedSearch, memberStatusFilter]);
 
   // Fetch period members when a period is selected
   const fetchPeriodMembers = async (periodKey: string) => {
@@ -243,7 +286,7 @@ export function DueStatusOverviewClient({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Filters Section */}
       <Card className="rounded-[var(--radius-card)] border-[var(--border-tile)] bg-[var(--surface-card)]">
         <CardHeader className="pb-3">
@@ -252,103 +295,132 @@ export function DueStatusOverviewClient({
             {labels.dueStatusOverview}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4 pt-0">
-          <div className="flex flex-wrap gap-4">
-            {/* Collection Definition Select */}
-            <div className="flex-1 min-w-[250px]">
-              <label className="block text-sm font-medium text-[var(--ink-primary)] mb-1">
-                {labels.selectCollection}
-              </label>
-              <Select value={selectedCollectionId} onValueChange={setSelectedCollectionId} placeholder={labels.selectCollection}>
-                <Select.Trigger className="w-full" placeholder={labels.selectCollection} />
-                <Select.Content>
-                  {collectionDefinitions.map((c) => (
-                    <Select.Item key={c.id} value={c.id}>
-                      {c.name}
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select>
-            </div>
+        <CardContent className="pt-0">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <NativeField
+              label={labels.selectCollection}
+              value={selectedCollectionId}
+              onChange={(e) => setSelectedCollectionId(e.target.value)}
+              className="sm:col-span-2 lg:col-span-2"
+            >
+              <option value="">{labels.selectCollection}</option>
+              {collectionDefinitions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </NativeField>
 
-            {/* Year Select */}
-            <div className="min-w-[150px]">
-              <label className="block text-sm font-medium text-[var(--ink-primary)] mb-1">
-                {labels.selectYear}
-              </label>
-              <Select value={selectedYear} onValueChange={setSelectedYear} placeholder={labels.selectYear}>
-                <Select.Trigger className="w-full" placeholder={labels.selectYear} />
-                <Select.Content>
-                  {availableYears.map((y) => (
-                    <Select.Item key={y.toString()} value={y.toString()}>
-                      {y}
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select>
-            </div>
+            <NativeField label={labels.selectYear} value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
+              {availableYears.map((y) => (
+                <option key={y} value={y.toString()}>
+                  {y}
+                </option>
+              ))}
+            </NativeField>
 
-            {/* Frequency Select */}
-            <div className="min-w-[180px]">
-              <label className="block text-sm font-medium text-[var(--ink-primary)] mb-1">
-                {labels.selectFrequency}
-              </label>
-              <Select value={selectedFrequency} onValueChange={setSelectedFrequency} placeholder={labels.selectFrequency}>
-                <Select.Trigger className="w-full" placeholder={labels.selectFrequency} />
-                <Select.Content>
-                  <Select.Item value="">{labels.allStatus}</Select.Item>
-                  {[
-                    COLLECTION_FREQUENCY.WEEKLY,
-                    COLLECTION_FREQUENCY.MONTHLY,
-                    COLLECTION_FREQUENCY.QUARTERLY,
-                    COLLECTION_FREQUENCY.SEMI_ANNUAL,
-                    COLLECTION_FREQUENCY.ANNUAL,
-                    COLLECTION_FREQUENCY.EVENT_BASED,
-                    COLLECTION_FREQUENCY.ONE_TIME,
-                  ].map((f) => (
-                    <Select.Item key={f} value={f}>
-                      {frequencyLabels[f] || f}
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select>
-            </div>
+            <NativeField label={labels.selectFrequency} value={selectedFrequency} onChange={(e) => setSelectedFrequency(e.target.value)}>
+              <option value="">{labels.allStatus}</option>
+              {[
+                COLLECTION_FREQUENCY.WEEKLY,
+                COLLECTION_FREQUENCY.MONTHLY,
+                COLLECTION_FREQUENCY.QUARTERLY,
+                COLLECTION_FREQUENCY.SEMI_ANNUAL,
+                COLLECTION_FREQUENCY.ANNUAL,
+                COLLECTION_FREQUENCY.EVENT_BASED,
+                COLLECTION_FREQUENCY.ONE_TIME,
+              ].map((f) => (
+                <option key={f} value={f}>
+                  {frequencyLabels[f] || f}
+                </option>
+              ))}
+            </NativeField>
 
-            {/* Member Search */}
-            <div className="flex-1 min-w-[200px] max-w-[300px]">
-              <label className="block text-sm font-medium text-[var(--ink-primary)] mb-1">
-                {labels.memberSearch}
-              </label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted-new)]" />
+            <NativeField label={labels.memberStatus} value={memberStatusFilter} onChange={(e) => setMemberStatusFilter(e.target.value)}>
+              <option value="">{labels.allStatus}</option>
+              <option value="ACTIVE">{labels.activeStatus}</option>
+              <option value="INACTIVE">{labels.inactiveStatus}</option>
+            </NativeField>
+
+            {/* Member search: the icon sits inside the box on the start side (works right-to-left too) */}
+            <label className="block min-w-0 sm:col-span-2 lg:col-span-1">
+              <span className="mb-1 block text-sm font-medium text-[var(--ink-primary)]">{labels.memberSearch}</span>
+              <span className="relative block">
+                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted-new)]" aria-hidden="true" />
                 <Input
-                  type="text"
+                  type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder={labels.memberSearch}
-                  className="pl-9"
+                  className="w-full ps-9"
+                  autoComplete="off"
                 />
-              </div>
-            </div>
-
-            {/* Member Status Filter */}
-            <div className="min-w-[180px]">
-              <label className="block text-sm font-medium text-[var(--ink-primary)] mb-1">
-                {labels.memberStatus}
-              </label>
-              <Select value={memberStatusFilter} onValueChange={setMemberStatusFilter} placeholder={labels.allStatus}>
-                <Select.Trigger className="w-full" placeholder={labels.allStatus} />
-                <Select.Content>
-                  <Select.Item value="">{labels.allStatus}</Select.Item>
-                  <Select.Item value="PAID">{labels.paid}</Select.Item>
-                  <Select.Item value="PENDING">{labels.pending}</Select.Item>
-                  <Select.Item value="PARTIAL">{labels.partial}</Select.Item>
-                </Select.Content>
-              </Select>
-            </div>
+              </span>
+            </label>
           </div>
         </CardContent>
       </Card>
+
+      {/* A searched member's dues, across every collection and year */}
+      {searching && (
+        <section className="space-y-3" aria-live="polite">
+          {memberLoading ? (
+            <p className="py-6 text-center text-sm text-[var(--ink-muted-new)]">{labels.loadingStatus}</p>
+          ) : memberResults.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[var(--ink-muted-new)]">{labels.noDataAvailable}</p>
+          ) : (
+            memberResults.map((m) => (
+              <Card key={m.memberId} className="rounded-[var(--radius-card)] border-[var(--border-tile)] bg-[var(--surface-card)]">
+                <CardHeader className="pb-2">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
+                      <User className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-[var(--ink-primary)] [overflow-wrap:anywhere]">{m.memberName}</p>
+                      <p className="num text-xs text-[var(--ink-muted-new)]">{m.memberNo}</p>
+                    </div>
+                    <div className="shrink-0 text-end">
+                      <p className="text-[11px] text-[var(--ink-muted-new)]">{labels.totalOutstanding}</p>
+                      <p className={cn("num text-lg font-bold", m.totalOutstandingPaise > 0 ? "text-red-600" : "text-green-600")}>
+                        {formatPaise(m.totalOutstandingPaise)}
+                      </p>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  {m.dues.length === 0 ? (
+                    <p className="py-4 text-center text-sm text-[var(--ink-muted-new)]">{labels.noDataAvailable}</p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--border-subtle)]">
+                      {m.dues.map((d) => (
+                        <li key={d.id} className="flex items-start justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[var(--ink-primary)] [overflow-wrap:anywhere]">{d.collectionName}</p>
+                            {d.periodLabel ? <p className="text-sm text-[var(--ink-primary)]">{d.periodLabel}</p> : null}
+                            <p className="num text-xs text-[var(--ink-muted-new)]">
+                              {labels.dueDate}: {formatDate(new Date(d.dueDate))}
+                            </p>
+                          </div>
+                          <div className="shrink-0 space-y-1 text-end">
+                            {getStatusBadge(d.status)}
+                            <p className="num text-sm font-medium">{formatPaise(d.expectedAmountPaise)}</p>
+                            {d.status !== "PAID" && (
+                              <p className="num text-xs text-red-600">
+                                {labels.totalOutstanding}: {formatPaise(d.outstandingAmountPaise)}
+                              </p>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </section>
+      )}
 
       {/* Collection Info Card */}
       {selectedCollection && (
@@ -410,16 +482,9 @@ export function DueStatusOverviewClient({
               <CardTitle>
                 {labels.dueStatus} - {selectedCollection.name} ({labels.year}: {selectedYear})
               </CardTitle>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" disabled={isLoading || periods.length === 0}>
-                  <Download className="h-4 w-4 mr-1" />
-                  Export
-                </Button>
-                <Button variant="outline" size="sm" onClick={fetchPeriods} disabled={isLoading}>
-                  <Database className="h-4 w-4 mr-1" />
-                  {isLoading ? labels.loadingStatus : "Refresh"}
-                </Button>
-              </div>
+              <Button variant="outline" size="sm" onClick={fetchPeriods} disabled={isLoading} aria-label={labels.loadingStatus} className="min-h-[44px] self-start sm:self-auto">
+                <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} aria-hidden="true" />
+              </Button>
             </div>
           </CardHeader>
           <CardContent className="pt-0">
@@ -428,7 +493,44 @@ export function DueStatusOverviewClient({
                 {labels.noDataAvailable}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <ul className="space-y-3 md:hidden">
+                {isLoading ? (
+                  <li className="py-6 text-center text-sm">{labels.loadingStatus}</li>
+                ) : (
+                  periods.map((period) => (
+                    <li key={period.periodKey}>
+                      <button
+                        type="button"
+                        onClick={() => handlePeriodClick(period.periodKey)}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-white p-3.5 text-start shadow-sm active:bg-[var(--surface-field)]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="min-w-0 font-semibold text-[var(--ink-primary)] [overflow-wrap:anywhere]">{period.periodLabel}</p>
+                          <span className="shrink-0 rounded-full bg-[var(--brand-soft)] px-2.5 py-1 text-xs font-bold text-[var(--brand)]">
+                            {labels.generatedMembers}: {period.generatedMemberCount}
+                          </span>
+                        </div>
+                        <dl className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                          <div className="rounded-lg bg-[var(--surface-field)] py-2">
+                            <dt className="text-[var(--ink-muted-new)]">{labels.totalExpected}</dt>
+                            <dd className="num mt-0.5 text-sm font-semibold">{formatPaise(period.totalExpectedAmountPaise)}</dd>
+                          </div>
+                          <div className="rounded-lg bg-green-50 py-2">
+                            <dt className="text-[var(--ink-muted-new)]">{labels.totalPaid}</dt>
+                            <dd className="num mt-0.5 text-sm font-semibold text-green-700">{formatPaise(period.totalPaidAmountPaise)}</dd>
+                          </div>
+                          <div className="rounded-lg bg-red-50 py-2">
+                            <dt className="text-[var(--ink-muted-new)]">{labels.totalOutstanding}</dt>
+                            <dd className="num mt-0.5 text-sm font-semibold text-red-700">{formatPaise(period.totalOutstandingPaise)}</dd>
+                          </div>
+                        </dl>
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+              <div className="hidden overflow-x-auto md:block">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-[var(--surface-field)]">
@@ -486,6 +588,7 @@ export function DueStatusOverviewClient({
                   </TableBody>
                 </Table>
               </div>
+              </>
             )}
           </CardContent>
         </Card>
@@ -493,11 +596,11 @@ export function DueStatusOverviewClient({
 
       {/* Member Detail Modal/Slide-over */}
       {showPeriodDetail && selectedPeriodKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <div className="w-full max-w-4xl max-h-[90vh] bg-[var(--surface-card)] rounded-[var(--radius-card)] shadow-xl overflow-hidden flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" role="dialog" aria-modal="true">
+          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl bg-[var(--surface-card)] shadow-xl sm:rounded-[var(--radius-card)]">
             <div className="flex items-center justify-between p-4 border-b border-[var(--border-tile)]">
               <div>
-                <p className="text-sm text-[var(--ink-muted-new)]">Period / Event</p>
+                <p className="text-sm text-[var(--ink-muted-new)]">{labels.periodEvent ?? labels.period}</p>
                 <p className="font-medium text-[var(--ink-primary)]">
                   {periods.find(p => p.periodKey === selectedPeriodKey)?.periodLabel || selectedPeriodKey}
                 </p>
@@ -505,8 +608,8 @@ export function DueStatusOverviewClient({
                   {periods.find(p => p.periodKey === selectedPeriodKey)?.frequency || ""}
                 </p>
               </div>
-              <Button variant="ghost" size="icon" onClick={closePeriodDetail}>
-                <ChevronDown className="h-5 w-5" />
+              <Button variant="ghost" size="icon" onClick={closePeriodDetail} aria-label={labels.close} className="h-11 w-11">
+                <X className="h-5 w-5" />
               </Button>
             </div>
             <div className="overflow-auto flex-1 p-4">
@@ -519,7 +622,27 @@ export function DueStatusOverviewClient({
                   {labels.noDataAvailable}
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                <ul className="divide-y divide-[var(--border-subtle)] md:hidden">
+                  {periodMembers.map((member) => (
+                    <li key={`${member.memberId}-${member.periodId}`} className="flex items-start justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[var(--ink-primary)] [overflow-wrap:anywhere]">{member.memberName}</p>
+                        <p className="num text-xs text-[var(--ink-muted-new)]">{member.memberNo}</p>
+                        <p className="num mt-1 text-xs">
+                          {labels.paidAmount}: <span className="text-green-700">{formatPaise(member.paidAmountPaise)}</span> / {formatPaise(member.expectedAmountPaise)}
+                        </p>
+                      </div>
+                      <div className="shrink-0 space-y-1 text-end">
+                        {getStatusBadge(member.status)}
+                        {member.outstandingAmountPaise > 0 && (
+                          <p className="num text-xs font-medium text-red-600">{formatPaise(member.outstandingAmountPaise)}</p>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden overflow-x-auto md:block">
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-[var(--surface-field)]">
@@ -568,11 +691,12 @@ export function DueStatusOverviewClient({
                     </TableBody>
                   </Table>
                 </div>
+                </>
               )}
             </div>
             <div className="p-4 border-t border-[var(--border-tile)] flex justify-end">
-              <Button variant="outline" onClick={closePeriodDetail}>
-                Close
+              <Button variant="outline" onClick={closePeriodDetail} className="min-h-[44px] w-full sm:w-auto">
+                {labels.close}
               </Button>
             </div>
           </div>

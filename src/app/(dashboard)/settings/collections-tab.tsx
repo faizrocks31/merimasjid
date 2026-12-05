@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useMemo, useEffect, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { Plus, Save, Edit, Trash2, X, Users, Wand2, Calendar, Target, Zap, Layers, ChevronDown } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { DEFINITION_WIZARD_STEPS, firstInvalidStep, validateDefinitionStep, type DefinitionWizardValues } from "@/modules/collections/definition-wizard-validation";
+import { Plus, Save, Edit, Trash2, X, Users, Wand2, Calendar, Target, Zap, Layers, ChevronDown, ArrowLeft, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
   generateDuesForCategoryAction,
@@ -139,10 +140,19 @@ export function CollectionDefinitionsTab({
   onDelete,
 }: CollectionDefinitionsTabProps) {
   const router = useRouter();
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingDefinition, setEditingDefinition] = useState<CollectionDefinitionItem | null>(null);
+  // The Generate dues page links here with ?edit=<id>&from=generate to open one definition for editing.
+  const searchParams = useSearchParams();
+  const editParam = searchParams.get("edit");
+  const fromGenerate = searchParams.get("from") === "generate";
+  const [editingDefinition, setEditingDefinition] = useState<CollectionDefinitionItem | null>(
+    () => items.find((i) => i.id === editParam) ?? null,
+  );
+  const [showAddForm, setShowAddForm] = useState(() => items.some((i) => i.id === editParam));
   const [formState, setFormState] = useState<CollectionState>(undefined);
   const [isPending, setIsPending] = useState(false);
+  // New collections are made in 4 steps; editing shows all four parts on one page.
+  const [wizardStep, setWizardStep] = useState(1);
+  const [showStepErrors, setShowStepErrors] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // Two list sections: shown in Payment Received first, then hidden
@@ -207,7 +217,13 @@ export function CollectionDefinitionsTab({
   };
 
   const handleCancelAdd = () => {
+    if (fromGenerate) {
+      router.push("/collections/generate");
+      return;
+    }
     setShowAddForm(false);
+    setWizardStep(1);
+    setShowStepErrors(false);
     setEditingDefinition(null);
     setSelectedBaseCategoryId("");
     setSelectedSubcategoryId("");
@@ -460,8 +476,20 @@ export function CollectionDefinitionsTab({
   );
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    console.log('>>> handleSubmit called!');
     e.preventDefault();
+    // Enter on an early step goes to the next step; it never saves half a form.
+    if (!isEditing && wizardStep < DEFINITION_WIZARD_STEPS) {
+      goNext();
+      return;
+    }
+    if (!isEditing) {
+      const bad = firstInvalidStep(wizardValues);
+      if (bad) {
+        setShowStepErrors(true);
+        setWizardStep(bad);
+        return;
+      }
+    }
     setIsPending(true);
     const formData = new FormData(e.currentTarget);
     // Convert defaultAmount from rupees to paise
@@ -473,23 +501,105 @@ export function CollectionDefinitionsTab({
     if (isEditing) {
       formData.set("definitionId", editingDefinition!.id);
     }
-    console.log('FormData entries:', Array.from(formData.entries()));
-    // Debug: check if name field is in form
-    const nameInput = e.currentTarget.querySelector('input[name="name"]') as HTMLInputElement;
-    console.log('Name input value:', nameInput?.value);
     const action = isEditing ? updateCollectionDefinitionAction : createCollectionDefinitionAction;
     const result = await action(undefined, formData);
-    console.log('Action result:', result);
     setFormState(result);
     setIsPending(false);
-    // Trigger reload on success
     if (result?.ok) {
-      console.log('Reloading page...');
-      window.location.reload();
-    } else {
-      console.log('Form submission failed:', result?.error);
+      // Came from the Generate dues page: go back there; otherwise reload this tab.
+      if (fromGenerate) window.location.assign("/collections/generate");
+      else window.location.reload();
     }
   };
+
+  const wizard = !isEditing;
+  const wizardValues: DefinitionWizardValues = {
+    name: nameValue ?? "",
+    baseCategoryId: selectedBaseCategoryId ?? "",
+    subcategoryId: selectedSubcategoryId ?? "",
+    frequency: frequencyValue ?? "",
+    amountType: amountTypeValue ?? "",
+    defaultAmount: defaultAmountPaiseValue ?? "",
+  };
+  const stepErrorText: Record<string, string> = {};
+  if (wizard && showStepErrors) {
+    for (let st = 1; st <= DEFINITION_WIZARD_STEPS; st++) {
+      for (const [field, code] of Object.entries(validateDefinitionStep(st, wizardValues))) {
+        stepErrorText[field] = code === "amount" ? labels.cfErrAmount : labels.cfErrRequired;
+      }
+    }
+  }
+  const goNext = () => {
+    if (Object.keys(validateDefinitionStep(wizardStep, wizardValues)).length > 0) {
+      setShowStepErrors(true);
+      return;
+    }
+    setShowStepErrors(false);
+    setWizardStep((n) => Math.min(DEFINITION_WIZARD_STEPS, n + 1));
+  };
+  const goBack = () => {
+    setShowStepErrors(false);
+    setWizardStep((n) => Math.max(1, n - 1));
+  };
+
+  // Shared by every field in the four sections below.
+  const formValues = {
+    name: nameValue,
+    description: descriptionValue,
+    baseCategoryId: selectedBaseCategoryId,
+    subcategoryId: selectedSubcategoryId,
+    active: activeValue,
+    showInPaymentReceived: showInPaymentReceivedValue,
+    frequency: frequencyValue,
+    amountType: amountTypeValue,
+    defaultAmountPaise: defaultAmountPaiseValue,
+    donorEligibility: donorEligibilityValue,
+    memberAssignment: memberAssignmentValue,
+    dueGeneration: dueGenerationValue,
+    settlementPolicy: settlementPolicyValue,
+  };
+  const onFieldChange = (name: string, value: string | boolean | number | null | undefined) => {
+    if (name === "baseCategoryId") setSelectedBaseCategoryId(value as string);
+    else if (name === "subcategoryId") setSelectedSubcategoryId(value as string);
+    else if (name === "active") setActiveValue(value as boolean);
+    else if (name === "showInPaymentReceived") setShowInPaymentReceivedValue(value as boolean);
+    else if (name === "name") setNameValue(value as string);
+    else if (name === "description") setDescriptionValue(value as string);
+    else if (name === "frequency") setFrequencyValue(value as string);
+    else if (name === "amountType") setAmountTypeValue(value as string);
+    else if (name === "defaultAmountPaise") setDefaultAmountPaiseValue(value as string);
+    else if (name === "donorEligibility") setDonorEligibilityValue(value as string);
+    else if (name === "memberAssignment") setMemberAssignmentValue(value as string);
+    else if (name === "dueGeneration") setDueGenerationValue(value as string);
+    else if (name === "settlementPolicy") setSettlementPolicyValue(value as string);
+  };
+  const fieldByName = (name: string) => fields.find((f) => f.name === name)!;
+  // One field with its one-line hint under it.
+  const renderField = (name: string, hint?: string) => (
+    <div key={name} className="min-w-0">
+      <SimpleForm
+        key={isEditing ? `${editingDefinition!.id}-${name}` : name}
+        fields={[fieldByName(name)] as never}
+        values={formValues}
+        disabled={formState?.ok === true}
+        fieldsOnly={true}
+        uncontrolled={false}
+        onFieldChange={onFieldChange}
+        errors={stepErrorText}
+      />
+      {hint ? <p className="mt-1 text-xs text-[var(--ink-muted)]">{hint}</p> : null}
+    </div>
+  );
+  const section = (n: number, title: string, children: React.ReactNode) => (
+    // In the wizard every part stays in the page (so all values are sent); only the current one shows.
+    <fieldset hidden={wizard && wizardStep !== n} className="space-y-4 rounded-xl border border-[var(--border-subtle)] p-4">
+      <legend className="flex items-center gap-2 px-1 text-sm font-semibold text-[var(--ink)]">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand)] text-xs font-bold text-white">{n}</span>
+        {title}
+      </legend>
+      {children}
+    </fieldset>
+  );
 
   return (
     <div className="space-y-4">
@@ -498,67 +608,48 @@ export function CollectionDefinitionsTab({
         <Card className="overflow-hidden">
           <form onSubmit={handleSubmit} method="POST" className="space-y-3 p-5 min-w-0">
             {isEditing && <input type="hidden" name="definitionId" value={editingDefinition!.id} />}
-            <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 min-w-0 overflow-hidden">
-              <SimpleForm
-                key={isEditing ? editingDefinition!.id : "new"}
-                fields={fields.slice(0, 6)}
-                values={{
-                  name: nameValue,
-                  description: descriptionValue,
-                  baseCategoryId: selectedBaseCategoryId,
-                  subcategoryId: selectedSubcategoryId,
-                  active: activeValue,
-                  showInPaymentReceived: showInPaymentReceivedValue,
-                }}
-                disabled={formState?.ok === true}
-                fieldsOnly={true}
-                uncontrolled={false}
-                onFieldChange={(name, value) => {
-                  if (name === "baseCategoryId") {
-                    setSelectedBaseCategoryId(value as string);
-                  }
-                  if (name === "subcategoryId") {
-                    setSelectedSubcategoryId(value as string);
-                  }
-                  if (name === "active") {
-                    setActiveValue(value as boolean);
-                  }
-                  if (name === "showInPaymentReceived") {
-                    setShowInPaymentReceivedValue(value as boolean);
-                  }
-                  if (name === "name") {
-                    setNameValue(value as string);
-                  }
-                  if (name === "description") {
-                    setDescriptionValue(value as string);
-                  }
-                }}
-              />
-              <SimpleForm
-                fields={fields.slice(6)}
-                values={{
-                  frequency: frequencyValue,
-                  amountType: amountTypeValue,
-                  defaultAmountPaise: defaultAmountPaiseValue,
-                  donorEligibility: donorEligibilityValue,
-                  memberAssignment: memberAssignmentValue,
-                  dueGeneration: dueGenerationValue,
-                  settlementPolicy: settlementPolicyValue,
-                }}
-                disabled={formState?.ok === true}
-                fieldsOnly={true}
-                uncontrolled={false}
-                onFieldChange={(name, value) => {
-                  if (name === "frequency") setFrequencyValue(value as string);
-                  else if (name === "amountType") setAmountTypeValue(value as string);
-                  else if (name === "defaultAmountPaise") setDefaultAmountPaiseValue(value as string);
-                  else if (name === "donorEligibility") setDonorEligibilityValue(value as string);
-                  else if (name === "memberAssignment") setMemberAssignmentValue(value as string);
-                  else if (name === "dueGeneration") setDueGenerationValue(value as string);
-                  else if (name === "settlementPolicy") setSettlementPolicyValue(value as string);
-                }}
-              />
-            </div>
+            {wizard ? (
+              <div>
+                <p className="mb-2 text-sm font-semibold text-[var(--ink)]">{labels.cfStepOf.replace("{n}", String(wizardStep))}</p>
+                <ol className="grid grid-cols-4 gap-1.5">
+                  {[labels.cfSection1, labels.cfSection2, labels.cfSection3, labels.cfSection4].map((title, i) => {
+                    const n = i + 1;
+                    return (
+                      <li key={n} aria-current={n === wizardStep ? "step" : undefined} className={`h-1.5 rounded-full ${n < wizardStep ? "bg-[var(--success)]" : n === wizardStep ? "bg-[var(--brand)]" : "bg-[var(--border-subtle)]"}`} title={title} />
+                    );
+                  })}
+                </ol>
+              </div>
+            ) : null}
+            {section(1, labels.cfSection1, (
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">{renderField("name", labels.cfHintName)}</div>
+                <div className="sm:col-span-2">{renderField("description", labels.cfHintDescription)}</div>
+                {renderField("baseCategoryId", labels.cfHintBase)}
+                {renderField("subcategoryId", labels.cfHintSub)}
+                {renderField("active", labels.cfHintActive)}
+              </div>
+            ))}
+            {section(2, labels.cfSection2, (
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                {renderField("frequency", labels.cfHintFrequency)}
+                {renderField("amountType", labels.cfHintAmountType)}
+                {renderField("defaultAmountPaise", labels.cfHintAmount)}
+                {renderField("dueGeneration", labels.cfHintDueGeneration)}
+              </div>
+            ))}
+            {section(3, labels.cfSection3, (
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                {renderField("donorEligibility", labels.cfHintDonor)}
+                {renderField("memberAssignment", labels.cfHintAssignment)}
+              </div>
+            ))}
+            {section(4, labels.cfSection4, (
+              <div className="space-y-4">
+                <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                  {renderField("settlementPolicy", labels.cfHintSettlement)}
+                  {renderField("showInPaymentReceived", labels.cfHintShowInPayment)}
+                </div>
             <fieldset className="space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
               <legend className="px-1 text-sm font-semibold text-[var(--ink)]">{labels.accountQuestion}</legend>
               <input type="hidden" name="accountType" value={accountType} />
@@ -585,16 +676,63 @@ export function CollectionDefinitionsTab({
                 ))}
               </div>
             </fieldset>
+              </div>
+            ))}
+            {wizard && wizardStep === DEFINITION_WIZARD_STEPS ? (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-4">
+                <p className="mb-2 text-sm font-semibold text-[var(--ink)]">{labels.cfSummary}</p>
+                <dl className="space-y-1.5 text-sm">
+                  {[
+                    [labels.name, nameValue],
+                    [labels.frequency, frequencyLabels[frequencyValue ?? ""] ?? frequencyValue],
+                    [labels.amountType ?? "Amount Type", amountTypeLabels[amountTypeValue ?? ""] ?? amountTypeValue],
+                    [labels.defaultAmount ?? "Default Amount", defaultAmountPaiseValue ? `₹${Number(defaultAmountPaiseValue).toLocaleString("en-IN")}` : "—"],
+                    [labels.dueGeneration ?? "Due Generation", dueGenerationLabels[dueGenerationValue ?? ""] ?? dueGenerationValue],
+                    [labels.donorEligibility ?? "Donor Eligibility", donorEligibilityLabels[donorEligibilityValue ?? ""] ?? donorEligibilityValue],
+                    [labels.memberAssignment ?? "Member Assignment", memberAssignmentLabels[memberAssignmentValue ?? ""] ?? memberAssignmentValue],
+                    [labels.cfAccount, accountType === "FUND" ? labels.accountFund : accountType === "AMANAT" ? labels.accountAmanat : labels.accountGeneral],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-3">
+                      <dt className="text-[var(--ink-muted)]">{k}</dt>
+                      <dd className="min-w-0 text-end font-medium [overflow-wrap:anywhere]">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ) : null}
             <Notice state={formState} saved={labels.saved} />
+            {wizard ? (
+              <div className="flex gap-2">
+                {wizardStep === 1 ? (
+                  <Button type="button" variant="ghost" onClick={handleCancelAdd} className="min-h-[44px] flex-1">
+                    <X className="h-4 w-4" /> {labels.cancel}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="ghost" onClick={goBack} className="min-h-[44px] flex-1">
+                    <ArrowLeft className="h-4 w-4 rtl:rotate-180" /> {labels.cfBack}
+                  </Button>
+                )}
+                {wizardStep < DEFINITION_WIZARD_STEPS ? (
+                  <Button type="button" variant="primary" onClick={goNext} className="min-h-[44px] flex-1">
+                    {labels.cfNext} <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                  </Button>
+                ) : (
+                  <Button type="submit" variant="primary" disabled={formState?.ok === true || isPending} className="min-h-[44px] flex-1">
+                    <Save className="h-4 w-4" /> {isPending || formState?.ok === true ? labels.loading : labels.save}
+                  </Button>
+                )}
+              </div>
+            ) : (
             <div className="flex gap-2">
-              <Button type="submit" size="sm" variant={isEditing ? "primary" : "secondary"} disabled={formState?.ok === true || isPending} className="flex-1">
-                {isEditing ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                {isPending ? labels.loading : formState?.ok === true ? labels.loading : isEditing ? labels.update : labels.save}
+              <Button type="submit" size="sm" variant="primary" disabled={formState?.ok === true || isPending} className="flex-1">
+                <Save className="h-4 w-4" />
+                {isPending ? labels.loading : formState?.ok === true ? labels.loading : labels.update}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={handleCancelAdd} className="flex-1">
                 <X className="h-4 w-4" /> {labels.cancel}
               </Button>
             </div>
+            )}
           </form>
         </Card>
       )}
@@ -612,6 +750,8 @@ export function CollectionDefinitionsTab({
             variant={showAddForm ? "secondary" : "primary"}
             onClick={() => {
               setEditingDefinition(null);
+              setWizardStep(1);
+              setShowStepErrors(false);
               setShowAddForm(!showAddForm);
             }}
             className="shrink-0 gap-1.5"

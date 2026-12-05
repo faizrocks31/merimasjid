@@ -11,7 +11,7 @@ import { seedMasjidDefaults } from "./defaults";
 import { writeAudit } from "@/modules/audit/write";
 import { assertCan } from "@/lib/permissions";
 import { SUBSCRIPTION_PLANS, type SubscriptionPlanCode } from "@/lib/subscription-plans";
-import { createSubscriptionForMasjid, updateSubscription, cancelSubscription, reactivateSubscription, changePlan } from "@/lib/subscription";
+import { getSubscription, createSubscriptionForMasjid, updateSubscription, cancelSubscription, reactivateSubscription, changePlan } from "@/lib/subscription";
 import { hashPassword } from "@/lib/auth";
 import type { PlatformKey } from "@/i18n/platform";
 import { cookies } from "next/headers";
@@ -383,6 +383,11 @@ export async function updateMasjidAction(
   const financialYearStartMonth = Number(formData.get("financialYearStartMonth") || 4);
   const receiptFooter = String(formData.get("receiptFooter") ?? "").trim() || DEFAULT_RECEIPT_FOOTER;
 
+  const requestedPlan = String(formData.get("planCode") ?? "").trim() as SubscriptionPlanCode | "";
+  if (requestedPlan && !Object.keys(SUBSCRIPTION_PLANS).includes(requestedPlan)) {
+    return { error: "Invalid plan code.", code: "errGeneric" };
+  }
+
   const invalid = validateMasjidFields({ name, slug, receiptPrefix, financialYearStartMonth });
   if (invalid) return { error: invalid.message, code: invalid.code };
   const phone = rawPhone ? normalizeMobile(rawPhone) : null;
@@ -409,6 +414,12 @@ export async function updateMasjidAction(
     receiptFooter: existing.receiptFooter,
   };
 
+  // A plan is changed only when it differs from the live one; freeze/suspend
+  // (Masjid.status) is a separate switch and is never touched here.
+  const currentSub = await getSubscription(masjidId);
+  const currentPlan = currentSub && currentSub.status !== "CANCELLED" ? currentSub.planCode : null;
+  const planToApply = requestedPlan && requestedPlan !== currentPlan ? requestedPlan : null;
+
   try {
     await prisma.$transaction(async (tx) => {
       await tx.masjid.update({
@@ -428,6 +439,26 @@ export async function updateMasjidAction(
   } catch (err) {
     console.error("updateMasjidAction failed", err);
     return { error: "Could not update masjid.", code: "errGeneric" };
+  }
+
+  // Done after the details are saved: the plan's limits are computed from the
+  // committed subscription rows, so this cannot run inside the transaction.
+  if (planToApply) {
+    try {
+      await createSubscriptionForMasjid(prisma, masjidId, planToApply);
+      await writeAudit(prisma, {
+        masjidId,
+        actorUserId: user.id,
+        action: "masjid.plan.change",
+        entityType: "Subscription",
+        entityId: masjidId,
+        before: { planCode: currentPlan },
+        after: { planCode: planToApply },
+      });
+    } catch (err) {
+      console.error("updateMasjidAction plan change failed", err);
+      return { error: "Details saved, but the plan could not be changed.", code: "errGeneric" };
+    }
   }
 
   revalidatePath("/platform");

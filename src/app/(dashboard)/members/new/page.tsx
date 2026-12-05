@@ -4,13 +4,14 @@ import { can } from "@/lib/permissions";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { MemberForm } from "./member-form";
+import { memberWizardStrings } from "./wizard-strings";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewMemberPage() {
   const user = await requireStaff();
   if (!can(user.role, "member:write")) redirect("/members");
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
 
   const labels: Record<string, string> = {
     memberProfile: t("memberProfile"),
@@ -33,8 +34,8 @@ export default async function NewMemberPage() {
   return (
     <>
       <PageHeader title={t("newMember")} description={t("memberProfile")} />
-      <div className="max-w-3xl">
-        <MemberForm labels={labels} />
+      <div className="max-w-xl">
+        <MemberForm labels={labels} strings={memberWizardStrings(locale)} />
       </div>
     </>
   );

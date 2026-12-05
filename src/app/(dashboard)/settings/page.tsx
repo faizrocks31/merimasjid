@@ -5,6 +5,7 @@ import { parseHijriSettings } from "@/lib/hijri";
 import { can } from "@/lib/permissions";
 import { getDictionary } from "@/i18n";
 import { SettingsPageClient } from "./settings-client";
+import { collectionFormText } from "./collection-form-text";
 
 export const dynamic = "force-dynamic";
 
@@ -124,6 +125,7 @@ export default async function SettingsPage({
 
   // Extract all translated strings (functions cannot be passed to client components)
   const labels: Record<string, string> = {
+    ...collectionFormText(locale),
     masjidName: t("masjidName"),
     address: t("address"),
     phone: t("phone"),

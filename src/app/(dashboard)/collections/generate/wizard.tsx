@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Wand2, Check, ArrowRight, ArrowLeft, ChevronLeft, ChevronRight, Search, AlertCircle } from "lucide-react";
+import { Pencil, Wand2, Check, ArrowRight, ArrowLeft, ChevronLeft, ChevronRight, Search, AlertCircle } from "lucide-react";
 import { Button, Card, CardBody, CardHeader, CardTitle, Badge } from "@/components/ui";
 import { dueSlotStatusAction, generateDuesForSlotsAction } from "@/modules/collections/actions";
 import { slotsPerYear, slotKey, parseSlotKey } from "@/lib/dues-slots";
@@ -29,11 +30,16 @@ function currentYear(): number {
   return Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric" }).format(new Date()));
 }
 
+function canGenerate(c: { frequency: string; defaultAmountPaise: number | null }): boolean {
+  return slotsPerYear(c.frequency) > 0 && (c.defaultAmountPaise ?? 0) > 0;
+}
+
 export function DueGenerationWizard({
   strings: s,
   locale,
   collectionDefinitions,
   members,
+  canEditDefinitions = false,
   initialCategoryId,
   initialSlot,
 }: {
@@ -41,6 +47,8 @@ export function DueGenerationWizard({
   locale: Locale;
   collectionDefinitions: CollectionDefinition[];
   members: Member[];
+  /** Show an Edit link on each collection (opens it in Settings). */
+  canEditDefinitions?: boolean;
   /** Pre-selected from a dashboard reminder ("?collection=…&slot=2026-11"). */
   initialCategoryId?: string;
   initialSlot?: string;
@@ -53,6 +61,10 @@ export function DueGenerationWizard({
 
   const [categoryId, setCategoryId] = useState(preset?.id ?? "");
   const category = collectionDefinitions.find((c) => c.id === categoryId);
+  // Definitions that generate dues come first; the ones that cannot sit below.
+  const orderedDefinitions = [...collectionDefinitions].sort(
+    (a, b) => Number(canGenerate(b)) - Number(canGenerate(a)) || a.name.localeCompare(b.name),
+  );
   const perYear = category ? slotsPerYear(category.frequency) : 0;
   const yearly = perYear === 1;
 
@@ -230,16 +242,16 @@ export function DueGenerationWizard({
               <p className="py-8 text-center text-sm text-[var(--ink-muted-new)]">{s.noCategories}</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
-                {collectionDefinitions.map((cat) => {
-                  const supported = slotsPerYear(cat.frequency) > 0 && (cat.defaultAmountPaise ?? 0) > 0;
+                {orderedDefinitions.map((cat) => {
+                  const supported = canGenerate(cat);
                   return (
+                    <div key={cat.id} className="relative">
                     <button
-                      key={cat.id}
                       type="button"
                       disabled={!supported}
                       onClick={() => chooseCategory(cat.id)}
                       className={cn(
-                        "flex flex-col text-left rounded-xl border-2 p-4 transition-all",
+                        "flex w-full flex-col rounded-xl border-2 p-4 pb-12 text-start transition-all",
                         !supported && "cursor-not-allowed opacity-50",
                         categoryId === cat.id
                           ? "border-[var(--brand-primary)] bg-[var(--brand-soft)] shadow-[0_0_0_2px_var(--brand-soft)]"
@@ -261,6 +273,15 @@ export function DueGenerationWizard({
                         </p>
                       )}
                     </button>
+                    {canEditDefinitions ? (
+                      <Link
+                        href={`/settings?tab=collections&edit=${cat.id}&from=generate`}
+                        className="absolute bottom-2 end-2 inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[var(--border-tile)] bg-white px-3 text-xs font-semibold text-[var(--brand-primary)] hover:bg-[var(--brand-soft)]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {s.editCollection}
+                      </Link>
+                    ) : null}
+                    </div>
                   );
                 })}
               </div>

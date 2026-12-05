@@ -130,7 +130,7 @@ export default async function TransactionsPage({
       />
 
       <Card className="mb-4">
-        <form className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-7" action="/transactions">
+        <form className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-8" action="/transactions">
           <div className="relative lg:col-span-2">
             <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
             <Input name="q" defaultValue={q} placeholder={`${t("receiptNo")} / ${t("name")} / ${t("reference")}`} className="ps-9" aria-label={t("search")} />
@@ -151,11 +151,9 @@ export default async function TransactionsPage({
             <option value="SUCCESS">{t("success")}</option>
             <option value="REVERSED">{t("reversed")}</option>
           </SimpleSelect>
-          <Input type="date" name="from" defaultValue={p.from ?? ""} aria-label={t("reportRange")} />
-          <div className="flex gap-2">
-            <Input type="date" name="to" defaultValue={p.to ?? ""} aria-label={t("reportRange")} />
-            <Button type="submit" variant="secondary">{t("search")}</Button>
-          </div>
+          <Input type="date" name="from" defaultValue={p.from ?? ""} aria-label={t("reportRange")} className="min-w-0" />
+          <Input type="date" name="to" defaultValue={p.to ?? ""} aria-label={t("reportRange")} className="min-w-0" />
+          <Button type="submit" variant="secondary" className="h-11 w-full min-w-0 sm:col-span-2 lg:col-span-1">{t("search")}</Button>
         </form>
       </Card>
 
