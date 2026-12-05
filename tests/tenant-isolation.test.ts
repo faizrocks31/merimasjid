@@ -32,8 +32,8 @@ import { createPlanAction, changePlanAmountAction, generateDuesAction } from "@/
 import {
   setMasjidStatusAction,
   createMasjidAction,
-  deleteMasjidAction,
   updateMasjidAction,
+  createMasjidStep1Action,
 } from "@/modules/platform/actions";
 import { setStaffStatusAction } from "@/modules/staff/actions";
 import { loadReceipt } from "@/modules/receipts/load";
@@ -363,6 +363,38 @@ describe("Super Admin platform operations", () => {
     expect(after?.name).toBe("Isolation Masjid B Renamed");
   });
 
+  it("saving a masjid's details does not change its suspended status", async () => {
+    await signInAsSuperAdmin();
+    await prisma.masjid.update({ where: { id: fx.masjidB }, data: { status: "SUSPENDED" } });
+    try {
+      const current = (await prisma.masjid.findUnique({ where: { id: fx.masjidB } }))!;
+      const form = new FormData();
+      form.set("masjidId", fx.masjidB);
+      form.set("name", current.name);
+      form.set("slug", current.slug);
+      form.set("receiptPrefix", current.receiptPrefix);
+      form.set("financialYearStartMonth", String(current.financialYearStartMonth));
+      form.set("address", "Changed Road");
+      await expect(updateMasjidAction(undefined, form)).rejects.toThrow(/NEXT_REDIRECT/);
+      const after = await prisma.masjid.findUnique({ where: { id: fx.masjidB } });
+      expect(after?.address).toBe("Changed Road");
+      expect(after?.status).toBe("SUSPENDED");
+    } finally {
+      await prisma.masjid.update({ where: { id: fx.masjidB }, data: { status: "ACTIVE" } });
+    }
+  });
+
+  it("rejects a masjid mobile that is not 10 digits", async () => {
+    await signInAsSuperAdmin();
+    const form = new FormData();
+    form.set("name", "Bad Phone Masjid");
+    form.set("receiptPrefix", "BADPH");
+    form.set("phone", "12345");
+    const step1 = await createMasjidStep1Action(undefined, form);
+    expect(step1?.ok).toBeUndefined();
+    expect(step1?.fieldErrors?.phone).toBe("errPhone");
+  });
+
   it("creates a masjid together with its default categories", async () => {
     await signInAsSuperAdmin();
     const slug = `iso-new-${Date.now().toString(36)}`;
@@ -385,13 +417,36 @@ describe("Super Admin platform operations", () => {
     expect(categories).toBeGreaterThan(0);
   });
 
-  it("refuses to delete a masjid that still has members or payments", async () => {
+  it("freezes a masjid (read-only) and unfreezes it, without deleting anything", async () => {
     await signInAsSuperAdmin();
     const form = new FormData();
     form.set("masjidId", fx.masjidB);
-    const result = await deleteMasjidAction(form);
-    expect(result?.error).toBe("Cannot delete a masjid that has members or payments.");
-    expect(await prisma.masjid.findUnique({ where: { id: fx.masjidB } })).not.toBeNull();
+    form.set("action", "freeze");
+    expect(await setMasjidStatusAction(form)).toEqual({ ok: true });
+    expect((await prisma.masjid.findUnique({ where: { id: fx.masjidB } }))?.status).toBe("FROZEN");
+    expect(await prisma.member.count({ where: { masjidId: fx.masjidB } })).toBeGreaterThan(0);
+
+    form.set("action", "unfreeze");
+    expect(await setMasjidStatusAction(form)).toEqual({ ok: true });
+    expect((await prisma.masjid.findUnique({ where: { id: fx.masjidB } }))?.status).toBe("ACTIVE");
+
+    form.set("action", "delete");
+    expect((await setMasjidStatusAction(form))?.error).toBe("Invalid request.");
+  });
+
+  it("a frozen masjid can be read but not written to by its own staff", async () => {
+    await prisma.masjid.update({ where: { id: fx.masjidA }, data: { status: "FROZEN" } });
+    try {
+      await signInAsLocalAdmin();
+      const { requireStaff, requireWritableStaff } = await import("@/lib/auth");
+      await expect(requireStaff()).resolves.toMatchObject({ masjidId: fx.masjidA });
+      await expect(requireWritableStaff()).rejects.toThrow(/frozen/);
+      const { createExpenseAction } = await import("@/modules/expenses/actions");
+      const res = await createExpenseAction(undefined, new FormData());
+      expect(res?.error).toMatch(/frozen/);
+    } finally {
+      await prisma.masjid.update({ where: { id: fx.masjidA }, data: { status: "ACTIVE" } });
+    }
   });
 });
 
@@ -618,13 +673,14 @@ describe("Local Admin cannot perform platform operations", () => {
     expect(await prisma.masjid.findUnique({ where: { slug } })).toBeNull();
   });
 
-  it("cannot delete a masjid", async () => {
+  it("cannot freeze a masjid", async () => {
     await signInAsLocalAdmin();
     const form = new FormData();
     form.set("masjidId", fx.masjidB);
+    form.set("action", "freeze");
 
-    await expect(deleteMasjidAction(form)).rejects.toThrow("FORBIDDEN");
-    expect(await prisma.masjid.findUnique({ where: { id: fx.masjidB } })).not.toBeNull();
+    await expect(setMasjidStatusAction(form)).rejects.toThrow("FORBIDDEN");
+    expect((await prisma.masjid.findUnique({ where: { id: fx.masjidB } }))?.status).toBe("ACTIVE");
   });
 
   it("cannot update a masjid", async () => {
@@ -1040,9 +1096,7 @@ describe("Edge cases: deleted masjid", () => {
   it("Operations on a deleted masjid fail gracefully", async () => {
     await signInAsSuperAdmin();
     // Delete the masjid
-    const form = new FormData();
-    form.set("masjidId", tempMasjid);
-    await deleteMasjidAction(form);
+    await prisma.masjid.update({ where: { id: tempMasjid }, data: { deletedAt: new Date(), status: "DELETED" } });
 
     // Now try to use the deleted masjid's membership
     await signIn({

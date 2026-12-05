@@ -7,7 +7,18 @@ import { LOCALES, LOCALE_LABELS, type Locale } from "@/i18n/config";
 import { setLocaleAction } from "@/modules/settings/locale-action";
 import { cn } from "@/lib/cn";
 
-export function LocaleSwitcher({ current, label, compact = false }: { current: Locale; label: string; compact?: boolean }) {
+export function LocaleSwitcher({
+  current,
+  label,
+  compact = false,
+  locales = LOCALES,
+}: {
+  current: Locale;
+  label: string;
+  compact?: boolean;
+  /** The languages to offer; defaults to all. The platform admin offers Hindi and English only. */
+  locales?: readonly Locale[];
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -35,7 +46,7 @@ export function LocaleSwitcher({ current, label, compact = false }: { current: L
         </span>
       ) : null}
       <div className="flex rounded-lg border border-[var(--border-tile)] bg-[var(--surface-card)] p-0.5">
-        {LOCALES.map((locale) => (
+        {locales.map((locale) => (
           <button
             key={locale}
             type="button"

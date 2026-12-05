@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireStaff } from "@/lib/auth";
+// Every action here changes data, so a frozen (read-only) masjid is refused.
+import { requireWritableStaff as requireStaff, FROZEN_ERROR } from "@/lib/auth";
 import { assertCan, can } from "@/lib/permissions";
 import { expenseSchema } from "@/lib/validation";
 import { parseISODate } from "@/lib/dates";
@@ -18,7 +19,7 @@ export async function createExpenseAction(_prev: ExpenseState, formData: FormDat
     user = await requireStaff();
     assertCan(user.role, "expense:create");
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { error: err.message };
     }
     throw err;
@@ -107,7 +108,7 @@ export async function approveExpenseAction(_prev: ExpenseState, formData: FormDa
     user = await requireStaff();
     assertCan(user.role, "expense:approve");
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { error: err.message };
     }
     throw err;
@@ -184,7 +185,7 @@ export async function setSelfExpenseApprovalAction(_prev: ExpenseState, formData
     user = await requireStaff();
     assertCan(user.role, "settings:write");
   } catch (err) {
-    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN")) {
+    if (err instanceof Error && (err.message === "UNAUTHENTICATED" || err.message === "FORBIDDEN" || err.message === FROZEN_ERROR)) {
       return { error: err.message };
     }
     throw err;

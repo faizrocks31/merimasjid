@@ -374,7 +374,6 @@ async function main() {
   const defaultCollectionDefinitions = [
     {
       name: "Monthly Chanda",
-      purposeCode: "MONTHLY_CHANDA",
       baseCategoryCode: "MONTHLY",
       subcategoryCode: "RECURRING_DONATION",
       description: "Regular monthly contribution from members",
@@ -388,7 +387,6 @@ async function main() {
     },
     {
       name: "Annual Chanda",
-      purposeCode: "ANNUAL_CHANDA",
       baseCategoryCode: "ANNUAL",
       subcategoryCode: "RECURRING_DONATION",
       description: "Annual contribution from members",
@@ -402,7 +400,6 @@ async function main() {
     },
     {
       name: "General Donation",
-      purposeCode: "GENERAL_DONATION",
       baseCategoryCode: "GENERAL",
       subcategoryCode: "GENERAL",
       description: "General purpose donations from members and walk-ins",
@@ -416,7 +413,6 @@ async function main() {
     },
     {
       name: "Zakat",
-      purposeCode: "ZAKAT",
       baseCategoryCode: "ZAKAT",
       subcategoryCode: "RESTRICTED",
       description: "Obligatory Zakat collections (restricted purpose)",
@@ -430,7 +426,6 @@ async function main() {
     },
     {
       name: "Construction Fund",
-      purposeCode: "CONSTRUCTION_FUND",
       baseCategoryCode: "CONSTRUCTION",
       subcategoryCode: "RESTRICTED",
       description: "Building and infrastructure fund (restricted purpose)",
@@ -444,7 +439,6 @@ async function main() {
     },
     {
       name: "Jumma Collection",
-      purposeCode: "JUMMA_COLLECTION",
       baseCategoryCode: "JUMMA",
       subcategoryCode: "RECURRING_DONATION",
       description: "Friday congregation collection",
@@ -458,7 +452,6 @@ async function main() {
     },
     {
       name: "Milad-un-Nabi",
-      purposeCode: "MILAD_UN_NABI",
       baseCategoryCode: "ANNUAL",
       subcategoryCode: "GENERAL",
       description: "Annual Milad-un-Nabi celebration collection",
@@ -472,7 +465,6 @@ async function main() {
     },
     {
       name: "Shab-e-Qadr",
-      purposeCode: "SHAB_E_QADR",
       baseCategoryCode: "ANNUAL",
       subcategoryCode: "GENERAL",
       description: "Shab-e-Qadr night collection",
@@ -486,7 +478,6 @@ async function main() {
     },
     {
       name: "Death Collection",
-      purposeCode: "DEATH_COLLECTION",
       baseCategoryCode: "GENERAL",
       subcategoryCode: "RESTRICTED",
       description: "Death collection for deceased family support",
@@ -518,7 +509,6 @@ async function main() {
         data: {
           masjidId: masjid.id,
           name: def.name,
-          purposeCode: def.purposeCode,
           baseCategoryId,
           subcategoryId,
           description: def.description,
@@ -540,7 +530,6 @@ async function main() {
         data: {
           baseCategoryId,
           subcategoryId,
-          purposeCode: def.purposeCode,
           frequency: def.frequency,
           amountType: def.amountType,
           defaultAmountPaise: def.defaultAmountPaise,

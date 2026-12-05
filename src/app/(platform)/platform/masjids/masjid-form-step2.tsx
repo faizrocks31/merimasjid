@@ -1,161 +1,81 @@
 "use client";
 
-import { useActionState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Save, ChevronRight, Check } from "lucide-react";
-import {
-  createMasjidStep2Action,
-  type MasjidStep2State,
-} from "@/modules/platform/actions";
-import { Button, Field, Input } from "@/components/ui";
+import { useActionState, useEffect } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { UserPlus } from "lucide-react";
+import { createMasjidStep2Action, type MasjidStep2State } from "@/modules/platform/actions";
+import { Button, Input } from "@/components/ui";
+import { FormAlert, FormField, StepIndicator, useKeepValuesSubmit } from "./form-bits";
+import type { STEP2_KEYS } from "@/i18n/platform";
 
-function createMasjidStep2ActionWrapper(_prev: MasjidStep2State, formData: FormData): Promise<MasjidStep2State> {
-  return createMasjidStep2Action(undefined, formData);
-}
+type Labels = Record<(typeof STEP2_KEYS)[number], string>;
 
-type Labels = Record<string, string>;
-
-export function PlatformMasjidStep2Form({ t }: { t: Labels }) {
-  const get = (key: string) => t[key] ?? key;
+export function PlatformMasjidStep2Form({ masjidId, t }: { masjidId: string; t: Labels }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const masjidId = searchParams.get("masjidId") ?? "";
-  const [state, formAction, pending] = useActionState(
-    createMasjidStep2ActionWrapper,
+  const [state, formAction, pending] = useActionState<MasjidStep2State, FormData>(
+    (prev, fd) => createMasjidStep2Action(prev, fd),
     undefined,
   );
+  const onSubmit = useKeepValuesSubmit(formAction);
 
-  const handleSuccess = () => {
-    // Redirect to masjid detail page or platform list
-    router.push(`/platform/masjids/${masjidId}`);
-    router.refresh();
+  useEffect(() => {
+    if (state?.ok) {
+      router.push(`/platform/masjids/${masjidId}`);
+      router.refresh();
+    }
+  }, [state, router, masjidId]);
+
+  const fe = state?.fieldErrors ?? {};
+  const err = (field: string) => {
+    const key = fe[field] as keyof Labels | undefined;
+    return key ? (t[key] ?? key) : undefined;
   };
 
   return (
-    <form action={formAction} className="space-y-5 p-5">
-      {state?.error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[#f0cfcf] bg-[var(--danger-soft)] px-3 py-2 text-[11px] font-medium text-[var(--danger)]"
-        >
-          {state.error}
+    <form onSubmit={onSubmit} className="space-y-5" noValidate>
+      <StepIndicator step={2} labels={[t.step1, t.step2]} />
+      <input type="hidden" name="masjidId" value={masjidId} />
+      <FormAlert text={state?.error ? (t[state.code as keyof Labels] ?? state.error) : null} />
+      {state?.ok ? (
+        <p role="status" className="rounded-lg bg-[var(--success-soft)] px-3 py-2 text-sm font-medium text-[var(--success)]">
+          {t.adminCreated}
         </p>
       ) : null}
 
-      {state?.ok && (
-        <p
-          role="status"
-          className="rounded-lg border border-[#cfe8d0] bg-[var(--success-soft)] px-3 py-2 text-[11px] font-medium text-[var(--success)]"
-        >
-          {get("registrationComplete")}
-        </p>
-      )}
+      <FormField label={t.adminName} htmlFor="adminName" error={err("adminName")}>
+        <Input id="adminName" name="adminName" required autoFocus autoComplete="off" placeholder={t.adminNamePh} aria-invalid={!!fe.adminName} />
+      </FormField>
 
-      <div className="flex items-center gap-2 text-sm text-[var(--ink-muted)] mb-4">
-        <span className="flex items-center gap-1 text-[var(--success)]">
-          <Check className="h-4 w-4" /> {get("step1Title")}
-        </span>
-        <ChevronRight className="h-4 w-4" />
-        <span className="font-medium text-[var(--ink)]">{get("step2Title")}</span>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField label={t.adminEmail} htmlFor="adminEmail" error={err("adminEmail")}>
+          <Input id="adminEmail" name="adminEmail" type="email" required autoComplete="off" autoCapitalize="none" placeholder="admin@example.com" aria-invalid={!!fe.adminEmail} />
+        </FormField>
+        <FormField label={t.adminPhone} htmlFor="adminPhone" error={err("adminPhone")}>
+          <Input id="adminPhone" name="adminPhone" type="tel" inputMode="numeric" required autoComplete="off" placeholder="98765 43210" aria-invalid={!!fe.adminPhone} />
+        </FormField>
       </div>
 
-      <input type="hidden" name="masjidId" value={masjidId} />
-
-      <Field label={get("adminName")} htmlFor="adminName">
-        <Input
-          id="adminName"
-          name="adminName"
-          required
-          maxLength={200}
-          placeholder="e.g., Ahmed Khan"
-          autoFocus
-          aria-invalid={!!state?.fieldErrors?.adminName}
-        />
-        {state?.fieldErrors?.adminName && (
-          <p className="text-[11px] text-[var(--danger)] mt-1">{state.fieldErrors.adminName}</p>
-        )}
-      </Field>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label={get("adminEmail")} htmlFor="adminEmail">
-          <Input
-            id="adminEmail"
-            name="adminEmail"
-            type="email"
-            required
-            placeholder="admin@example.com"
-            aria-invalid={!!state?.fieldErrors?.adminEmail}
-          />
-          <p className="text-[11px] text-[var(--ink-muted)]">Required — globally unique, used for login</p>
-          {state?.fieldErrors?.adminEmail && (
-            <p className="text-[11px] text-[var(--danger)] mt-1">{state.fieldErrors.adminEmail}</p>
-          )}
-        </Field>
-        <Field label={get("adminPhone")} htmlFor="adminPhone">
-          <Input
-            id="adminPhone"
-            name="adminPhone"
-            type="tel"
-            required
-            placeholder="+91 98765 43210"
-            aria-invalid={!!state?.fieldErrors?.adminPhone}
-          />
-          <p className="text-[11px] text-[var(--ink-muted)]">Required — globally unique</p>
-          {state?.fieldErrors?.adminPhone && (
-            <p className="text-[11px] text-[var(--danger)] mt-1">{state.fieldErrors.adminPhone}</p>
-          )}
-        </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField label={t.password} htmlFor="password" hint={t.passwordHint} error={err("password")}>
+          <Input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" aria-invalid={!!fe.password} />
+        </FormField>
+        <FormField label={t.confirmPassword} htmlFor="confirmPassword" error={err("confirmPassword")}>
+          <Input id="confirmPassword" name="confirmPassword" type="password" required autoComplete="new-password" aria-invalid={!!fe.confirmPassword} />
+        </FormField>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label={get("adminPassword")} htmlFor="password">
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            required
-            minLength={8}
-            placeholder="••••••••"
-            aria-invalid={!!state?.fieldErrors?.password}
-          />
-          <p className="text-[11px] text-[var(--ink-muted)]">{get("passwordHint")}</p>
-          {state?.fieldErrors?.password && (
-            <p className="text-[11px] text-[var(--danger)] mt-1">{state.fieldErrors.password}</p>
-          )}
-        </Field>
-        <Field label={get("confirmPassword")} htmlFor="confirmPassword">
-          <Input
-            id="confirmPassword"
-            name="confirmPassword"
-            type="password"
-            required
-            placeholder="••••••••"
-            aria-invalid={!!state?.fieldErrors?.confirmPassword}
-          />
-          {state?.fieldErrors?.confirmPassword && (
-            <p className="text-[11px] text-[var(--danger)] mt-1">{state.fieldErrors.confirmPassword}</p>
-          )}
-        </Field>
-      </div>
-
-      <div className="flex justify-end gap-3 border-t border-[var(--border-subtle)] pt-4">
-        <a href={`/platform/masjids/new?masjidId=${masjidId}`}>
-          <Button type="button" variant="secondary">
-            <ArrowLeft className="h-4 w-4" /> {get("prevStep")}
+      <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] pt-4 sm:flex-row sm:justify-end">
+        <Link href={`/platform/masjids/${masjidId}`}>
+          <Button type="button" variant="secondary" className="w-full">
+            {t.later}
           </Button>
-        </a>
-        <Button type="submit" disabled={pending || state?.ok}>
-          <Save className="h-4 w-4" /> {pending ? get("loading") : get("createAdmin")}
+        </Link>
+        <Button type="submit" disabled={pending || state?.ok} className="w-full sm:w-auto">
+          <UserPlus className="h-4 w-4" aria-hidden="true" />
+          {pending || state?.ok ? t.loading : t.createAdminBtn}
         </Button>
       </div>
-
-      {state?.ok && (
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `setTimeout(() => { window.location.href = '/platform/masjids/${masjidId}'; }, 1500);`,
-          }}
-        />
-      )}
     </form>
   );
 }

@@ -227,6 +227,23 @@ export async function requireStaff(): Promise<CurrentUser> {
   return user;
 }
 
+/**
+ * Staff, for an action that changes data. A frozen masjid is read-only: its
+ * people can still sign in, look at their data and print or export receipts,
+ * but nothing can be added or edited until the platform admin unfreezes it.
+ * Use this in server actions; pages that only read keep using `requireStaff`.
+ */
+export const FROZEN_ERROR =
+  "This masjid is frozen (read-only): nothing can be added or changed. / यह मस्जिद फ़्रीज़ है: अभी कुछ जोड़ा या बदला नहीं जा सकता।";
+
+export async function requireWritableStaff(): Promise<CurrentUser> {
+  const user = await requireStaff();
+  if (user.masjid?.status === "FROZEN" && user.role !== ROLES.SUPER_ADMIN) {
+    throw new Error(FROZEN_ERROR);
+  }
+  return user;
+}
+
 export async function requireRole(allowed: Role[]): Promise<CurrentUser> {
   const user = await requireStaff();
   if (!allowed.includes(user.role)) throw new Error("FORBIDDEN");

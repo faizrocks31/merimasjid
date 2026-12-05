@@ -1,330 +1,248 @@
-import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
-import { ROLES } from "@/lib/constants";
-import { getDictionary } from "@/i18n";
-import { prisma } from "@/lib/db";
-import { Card, CardHeader, CardTitle, CardBody, PageHeader, Badge, Button } from "@/components/ui";
-import { Building2, Mail, Phone, MapPin, Users, Calendar, Edit, Trash2, PauseCircle, PlayCircle, CreditCard, Clock, AlertCircle, CheckCircle, XCircle, Lock } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ArrowLeft, Edit, UserPlus, AlertTriangle, Mail, Phone, MapPin } from "lucide-react";
+import { getCurrentUser } from "@/lib/auth";
+import { ROLES } from "@/lib/constants";
+import { prisma } from "@/lib/db";
+import { getPlatformDictionary, pickStrings, MASJID_ACTION_KEYS } from "@/i18n/platform";
+import { Card, CardHeader, CardTitle, CardBody, Badge, Button } from "@/components/ui";
 import { MasjidActions } from "../../platform-masjid-actions";
-import { SUBSCRIPTION_PLANS, type SubscriptionPlanCode, getSubscriptionTone, SUBSCRIPTION_STATUS_LABELS } from "@/lib/subscription-plans";
+import { planSummary, statusLabel, statusTone, formatDate } from "../../masjid-summary";
 
 export const dynamic = "force-dynamic";
 
 export default async function MasjidDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
+  const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.role !== ROLES.SUPER_ADMIN || !user.isPlatformAdmin) redirect("/dashboard");
 
   const { id } = await params;
-  const { t } = await getDictionary();
+  const { locale, t } = await getPlatformDictionary();
 
   const masjid = await prisma.masjid.findUnique({
     where: { id },
     include: {
       _count: {
         select: {
-          users: true,
           members: true,
           payments: true,
           collectionDefinitions: true,
           expenseCategories: true,
-          plans: true
+          plans: true,
         },
       },
+      // The platform owner's own membership is not this masjid's staff.
       users: {
-        include: { user: { select: { id: true, name: true, email: true, lastLoginAt: true } } },
+        where: { role: { not: ROLES.SUPER_ADMIN } },
+        include: { user: { select: { id: true, name: true, email: true, phone: true, lastLoginAt: true } } },
         orderBy: { createdAt: "asc" },
       },
     },
   });
-
   if (!masjid) redirect("/platform");
+
+  const plan = await planSummary(t, masjid.id);
+  const deleted = masjid.deletedAt !== null;
+  const hasAdmin = masjid.users.some((u) => u.role === "ADMIN" && u.status === "ACTIVE");
+  const months = t("months").split(",");
+  const daysLeft = daysUntil(plan.endsAt);
 
   return (
     <>
-      <PageHeader
-        title={masjid.name}
-        description={masjid.slug}
-        actions={
-          <div className="flex gap-2">
+      <Link href="/platform" className="mb-3 inline-flex items-center gap-1 text-sm text-[var(--ink-muted)] hover:text-[var(--brand)]">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t("navMasjids")}
+      </Link>
+
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)]">{masjid.name}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Badge tone={statusTone(masjid.status)}>{statusLabel(t, masjid.status)}</Badge>
+            <Badge tone={plan.tone}>
+              {plan.badge}
+            </Badge>
+            <span className="font-mono text-sm text-[var(--brand)]">{masjid.receiptPrefix}</span>
+          </div>
+        </div>
+        {!deleted ? (
+          <div className="flex flex-wrap gap-2">
             <Link href={`/platform/masjids/${masjid.id}/edit`}>
               <Button variant="secondary" size="sm">
-                <Edit className="h-4 w-4" /> Edit
+                <Edit className="h-4 w-4" aria-hidden="true" /> {t("edit")}
               </Button>
             </Link>
-            <MasjidActions masjidId={masjid.id} status={masjid.status} />
+            <MasjidActions
+              masjidId={masjid.id}
+              name={masjid.name}
+              status={masjid.status}
+              labels={pickStrings(t, MASJID_ACTION_KEYS)}
+            />
           </div>
-        }
-      />
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-[var(--ink-muted)]">Status</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <Badge tone={masjid.status === "ACTIVE" ? "success" : "warning"} className="text-base">
-              {masjid.status}
-            </Badge>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-[var(--ink-muted)]">Receipt Prefix</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <p className="font-mono text-[var(--brand)] text-lg">{masjid.receiptPrefix}</p>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-[var(--ink-muted)]">Members</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <p className="text-2xl font-semibold">{masjid._count.members}</p>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-[var(--ink-muted)]">Staff</CardTitle>
-          </CardHeader>
-          <CardBody>
-            <p className="text-2xl font-semibold">{masjid._count.users}</p>
-          </CardBody>
-        </Card>
+        ) : null}
       </div>
 
-      {/* Subscription Detail Card */}
-      <Card className="mb-6">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2">
-              <CreditCard className="h-5 w-5" />
-              Subscription
-            </CardTitle>
-          </div>
-        </CardHeader>
-        <CardBody className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">Plan</p>
-              <p className="font-semibold text-lg">
-                {masjid.subscriptionStatus && SUBSCRIPTION_PLANS[masjid.subscriptionStatus as SubscriptionPlanCode]
-                  ? SUBSCRIPTION_PLANS[masjid.subscriptionStatus as SubscriptionPlanCode].name
-                  : "—"
-                }
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">Status</p>
-              <p className="font-semibold text-lg">
-                <Badge tone={masjid.subscriptionStatus ? getSubscriptionTone(masjid.subscriptionStatus) : "trial"} className="text-base">
-                  {masjid.subscriptionStatus ? SUBSCRIPTION_STATUS_LABELS[masjid.subscriptionStatus as keyof typeof SUBSCRIPTION_STATUS_LABELS] : "—"}
-                </Badge>
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">Ends At</p>
-              <p className="font-semibold text-lg">
-                {masjid.subscriptionEndsAt ? new Date(masjid.subscriptionEndsAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">Monthly</p>
-              <p className="font-semibold text-lg">
-                {masjid.subscriptionStatus && SUBSCRIPTION_PLANS[masjid.subscriptionStatus as SubscriptionPlanCode]
-                  ? `₹${(SUBSCRIPTION_PLANS[masjid.subscriptionStatus as SubscriptionPlanCode].priceMonthlyPaise / 100).toLocaleString()}`
-                  : "—"
-                }
-              </p>
-            </div>
-          </div>
+      {deleted ? <Notice tone="neutral" text={t("deletedBanner")} /> : null}
+      {!deleted && masjid.status === "FROZEN" ? <Notice tone="info" text={t("frozenBanner")} /> : null}
+      {!deleted && masjid.status === "SUSPENDED" ? <Notice tone="warning" text={t("suspendedBanner")} /> : null}
+      {!deleted && !hasAdmin ? (
+        <Notice
+          tone="danger"
+          text={t("noAdminBanner")}
+          action={
+            <Link
+              href={`/platform/masjids/new/step2?masjidId=${masjid.id}`}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-medium text-white"
+            >
+              <UserPlus className="h-4 w-4" aria-hidden="true" /> {t("createAdmin")}
+            </Link>
+          }
+        />
+      ) : null}
 
-          <div className="pt-4 border-t border-[var(--border-subtle)]">
-            <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)] mb-3">Limits & Usage</p>
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-[var(--ink-muted)]">Members</span>
-                  <span className="font-medium">
-                    {masjid._count.members} / {masjid.maxMembers ?? "—"}
-                  </span>
-                </div>
-                <div className="h-2 bg-[var(--surface)] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--brand)] transition-all"
-                    style={{
-                      width: `${masjid.maxMembers ? Math.min(100, (masjid._count.members / masjid.maxMembers) * 100) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-[var(--ink-muted)]">Staff</span>
-                  <span className="font-medium">
-                    {masjid._count.users} / {masjid.maxStaff ?? "—"}
-                  </span>
-                </div>
-                <div className="h-2 bg-[var(--surface)] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--brand)] transition-all"
-                    style={{
-                      width: `${masjid.maxStaff ? Math.min(100, (masjid._count.users / masjid.maxStaff) * 100) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-[var(--ink-muted)]">Collection Definitions</span>
-                  <span className="font-medium">
-                    {masjid._count.collectionDefinitions} / {masjid.maxCategories ?? "—"}
-                  </span>
-                </div>
-                <div className="h-2 bg-[var(--surface)] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--brand)] transition-all"
-                    style={{
-                      width: `${masjid.maxCategories ? Math.min(100, (masjid._count.collectionDefinitions / masjid.maxCategories) * 100) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>{t("subscription")}</CardTitle>
+          </CardHeader>
+          <CardBody>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">
+              <Item label={t("detailPlan")} value={plan.planName} />
+              <Item label={t("detailPlanStatus")} value={plan.statusLabel} />
+              <Item
+                label={t("detailEndsAt")}
+                value={formatDate(plan.endsAt, locale)}
+                sub={
+                  daysLeft === null
+                    ? undefined
+                    : daysLeft >= 0
+                      ? t("daysLeft", { days: daysLeft })
+                      : t("expiredOn", { date: formatDate(plan.endsAt, locale) })
+                }
+              />
+              <Item
+                label={t("detailPrice")}
+                value={plan.pricePaise > 0 ? `₹${(plan.pricePaise / 100).toLocaleString("en-IN")}${t("perMonth")}` : t("free")}
+              />
+            </dl>
+          </CardBody>
+        </Card>
 
-          {masjid.subscriptionStatus && (
-            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
-              <p className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">Features</p>
-              <div className="flex flex-wrap gap-2">
-                {masjid.subscriptionStatus && SUBSCRIPTION_PLANS[masjid.subscriptionStatus as SubscriptionPlanCode] && (
-                  <>
-                    {Object.entries(SUBSCRIPTION_PLANS[masjid.subscriptionStatus as SubscriptionPlanCode].features).map(([key, enabled]) => (
-                      <Badge key={key} tone={enabled ? "success" : "neutral"} className="gap-1">
-                        {enabled ? <CheckCircle className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
-                        {key.charAt(0).toUpperCase() + key.slice(1)}
-                      </Badge>
-                    ))}
-                  </>
-                )}
-              </div>
-            </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("counts")}</CardTitle>
+          </CardHeader>
+          <CardBody>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <Item label={t("colMembers")} value={String(masjid._count.members)} />
+              <Item label={t("colPayments")} value={String(masjid._count.payments)} />
+              <Item label={t("collectionTypes")} value={String(masjid._count.collectionDefinitions)} />
+              <Item label={t("expenseCategories")} value={String(masjid._count.expenseCategories)} />
+            </dl>
+          </CardBody>
+        </Card>
+
+        <Card className="lg:col-span-1">
+          <CardHeader>
+            <CardTitle>{t("details")}</CardTitle>
+          </CardHeader>
+          <CardBody className="space-y-2.5 text-sm">
+            <Line icon={<Phone className="h-4 w-4" />} text={masjid.phone ?? "—"} href={masjid.phone ? `tel:${masjid.phone}` : undefined} />
+            <Line icon={<Mail className="h-4 w-4" />} text={masjid.email ?? "—"} href={masjid.email ? `mailto:${masjid.email}` : undefined} />
+            <Line icon={<MapPin className="h-4 w-4" />} text={masjid.address ?? t("noAddress")} />
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[var(--border-subtle)] pt-3">
+              <Item label={t("financialYear")} value={months[masjid.financialYearStartMonth - 1] ?? "—"} />
+              <Item label={t("slug")} value={masjid.slug} mono />
+            </dl>
+            {masjid.receiptFooter ? <p className="border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--ink-muted)]">{masjid.receiptFooter}</p> : null}
+          </CardBody>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>{t("staffTitle")}</CardTitle>
+          </CardHeader>
+          {masjid.users.length === 0 ? (
+            <CardBody>
+              <p className="text-sm text-[var(--ink-muted)]">{t("noStaff")}</p>
+            </CardBody>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {masjid.users.map((mu) => (
+                <li key={mu.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium text-[var(--ink)]">{mu.user.name}</p>
+                    <p className="truncate text-xs text-[var(--ink-muted)]">
+                      {mu.user.email}
+                      {mu.user.phone ? ` · ${mu.user.phone}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+                    <Badge tone={mu.role === "ADMIN" ? "brand" : "neutral"}>{mu.role}</Badge>
+                    {mu.status !== "ACTIVE" ? <Badge tone="neutral">{mu.status}</Badge> : null}
+                    <span>
+                      {t("colLastLogin")}: {mu.user.lastLoginAt ? formatDate(mu.user.lastLoginAt, locale) : t("never")}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
-        </CardBody>
-      </Card>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>Details</CardTitle>
-              <Link href={`/platform/masjids/${masjid.id}/edit`}>
-                <Button variant="ghost" size="sm">
-                  <Edit className="h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
-          </CardHeader>
-          <CardBody className="space-y-3">
-            <dl className="grid gap-2 md:grid-cols-2 text-sm">
-              <dt className="text-[var(--ink-muted)]">Name</dt>
-              <dd className="font-medium">{masjid.name}</dd>
-              <dt className="text-[var(--ink-muted)]">Slug</dt>
-              <dd className="font-mono">{masjid.slug}</dd>
-              <dt className="text-[var(--ink-muted)]">Address</dt>
-              <dd className="md:col-span-2">{masjid.address ?? "—"}</dd>
-              <dt className="text-[var(--ink-muted)]">Phone</dt>
-              <dd>{masjid.phone ?? "—"}</dd>
-              <dt className="text-[var(--ink-muted)]">Email</dt>
-              <dd>{masjid.email ?? "—"}</dd>
-              <dt className="text-[var(--ink-muted)]">Financial Year Start</dt>
-              <dd>
-                {new Date(2000, masjid.financialYearStartMonth - 1).toLocaleString("en", { month: "long" })}
-              </dd>
-              <dt className="text-[var(--ink-muted)]">Timezone</dt>
-              <dd>{masjid.timezone}</dd>
-              <dt className="text-[var(--ink-muted)]">Currency</dt>
-              <dd>{masjid.currency}</dd>
-              <dt className="text-[var(--ink-muted)]">Receipt Footer</dt>
-              <dd className="md:col-span-2 text-[var(--ink-muted)] text-sm">{masjid.receiptFooter}</dd>
-            </dl>
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Counts</CardTitle>
-          </CardHeader>
-          <CardBody className="space-y-3">
-            <dl className="grid gap-2 md:grid-cols-2 text-sm">
-              <dt className="text-[var(--ink-muted)]">Collection Definitions</dt>
-              <dd className="font-medium">{masjid._count.collectionDefinitions}</dd>
-              <dt className="text-[var(--ink-muted)]">Expense Categories</dt>
-              <dd className="font-medium">{masjid._count.expenseCategories}</dd>
-              <dt className="text-[var(--ink-muted)]">Contribution Plans</dt>
-              <dd className="font-medium">{masjid._count.plans}</dd>
-              <dt className="text-[var(--ink-muted)]">Payments</dt>
-              <dd className="font-medium">{masjid._count.payments}</dd>
-            </dl>
-          </CardBody>
         </Card>
       </div>
-
-      <Card className="mt-4">
-        <CardHeader>
-          <CardTitle>Staff</CardTitle>
-        </CardHeader>
-        <CardBody className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-start text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">
-                  <th className="px-5 py-3 text-start font-medium">Name</th>
-                  <th className="px-3 py-3 text-start font-medium">Email</th>
-                  <th className="px-3 py-3 text-start font-medium">Role</th>
-                  <th className="px-3 py-3 text-start font-medium">Status</th>
-                  <th className="px-3 py-3 text-start font-medium">Last Login</th>
-                </tr>
-              </thead>
-              <tbody>
-                {masjid.users.length === 0 ? (
-                  <tr>
-                    <td className="px-5 py-8 text-center text-[var(--ink-muted)]" colSpan={5}>
-                      No staff members
-                    </td>
-                  </tr>
-                ) : (
-                  masjid.users.map((mu) => (
-                    <tr key={mu.id} className="border-b border-[var(--border-subtle)] last:border-0 hover:bg-[var(--surface)]">
-                      <td className="px-5 py-3 font-medium">{mu.user.name}</td>
-                      <td className="px-3 py-3 text-[var(--ink-muted)]">{mu.user.email}</td>
-                      <td className="px-3 py-3">
-                        <Badge tone={mu.role === "ADMIN" ? "brand" : mu.role === "SUPER_ADMIN" ? "warning" : "neutral"}>
-                          {mu.role}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-3">
-                        <Badge tone={mu.status === "ACTIVE" ? "success" : "neutral"}>{mu.status}</Badge>
-                      </td>
-                      <td className="px-3 py-3 text-[var(--ink-muted)]">
-                        {mu.user.lastLoginAt
-                          ? new Date(mu.user.lastLoginAt).toLocaleDateString("en-IN", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            })
-                          : "Never"}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </CardBody>
-      </Card>
     </>
   );
+}
+
+function Item({ label, value, sub, mono }: { label: string; value: string; sub?: string; mono?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">{label}</dt>
+      <dd className={`mt-0.5 truncate font-semibold text-[var(--ink)] ${mono ? "font-mono text-sm" : ""}`}>{value}</dd>
+      {sub ? <dd className="text-xs text-[var(--ink-muted)]">{sub}</dd> : null}
+    </div>
+  );
+}
+
+function Line({ icon, text, href }: { icon: React.ReactNode; text: string; href?: string }) {
+  const body = (
+    <>
+      <span className="shrink-0 text-[var(--ink-muted)]" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="min-w-0 break-words">{text}</span>
+    </>
+  );
+  return href ? (
+    <a href={href} className="flex items-start gap-2 text-[var(--brand)] hover:underline">
+      {body}
+    </a>
+  ) : (
+    <p className="flex items-start gap-2 text-[var(--ink)]">{body}</p>
+  );
+}
+
+function Notice({ tone, text, action }: { tone: "warning" | "danger" | "neutral" | "info"; text: string; action?: React.ReactNode }) {
+  const cls =
+    tone === "danger"
+      ? "border-[#f0cfcf] bg-[var(--danger-soft)] text-[var(--danger)]"
+      : tone === "warning"
+        ? "border-[#efdcb8] bg-[var(--warning-soft)] text-[var(--warning)]"
+        : tone === "info"
+          ? "border-[#c9dcef] bg-[#eaf2fb] text-[#255a8f]"
+        : "border-[var(--border-subtle)] bg-white text-[var(--ink-muted)]";
+  return (
+    <div className={`mb-4 flex flex-col gap-3 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between ${cls}`}>
+      <p className="flex items-start gap-2">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        {text}
+      </p>
+      {action}
+    </div>
+  );
+}
+
+/** Whole days from today to `date` (negative once it has passed). Server-rendered, once per request. */
+function daysUntil(date: Date | null): number | null {
+  if (!date) return null;
+  return Math.ceil((new Date(date).getTime() - new Date().getTime()) / 86_400_000);
 }

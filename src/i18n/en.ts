@@ -744,6 +744,10 @@ export const en = {
   status: "Status",
   noDataAvailable: "No due data available for the selected filters",
   loadingStatus: "Loading due status...",
+  masjidClosedLogin: "This masjid's account has been closed. Please contact the platform admin.",
+  masjidSuspendedTitle: "Your masjid's account is paused",
+  masjidFrozenBanner: "This masjid is frozen (read-only). You can look at everything and print or export receipts, but nothing can be added or changed. Contact the platform admin to unfreeze it.",
+  masjidSuspendedBody: "The platform admin has paused this masjid's account, so its pages cannot be opened right now. No data has been deleted. Please contact the platform admin to turn it back on.",
 };
 
 export type Dictionary = typeof en;

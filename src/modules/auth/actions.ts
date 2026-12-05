@@ -6,7 +6,8 @@ import { prisma } from "@/lib/db";
 import { createSession, destroySession, verifyPassword } from "@/lib/auth";
 import { loginSchema } from "@/lib/validation";
 import { ROLES } from "@/lib/constants";
-import { LOCALE_COOKIE } from "@/i18n";
+import { LOCALE_COOKIE, translate } from "@/i18n";
+import { isLocale } from "@/i18n/config";
 
 export type LoginState = { error?: string; redirect?: string } | undefined;
 
@@ -86,7 +87,13 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   // Only ACTIVE memberships are eligible — deactivated memberships are never
   // used for role/masjid resolution, so removing staff access takes effect on
   // the very next request.
-  const activeMemberships = user.memberships.filter((m) => m.status === "ACTIVE");
+  // A deleted masjid's memberships are never eligible either.
+  const activeMemberships = user.memberships.filter((m) => m.status === "ACTIVE" && m.masjid.deletedAt === null);
+  if (activeMemberships.length === 0 && user.memberProfiles.length === 0 && user.memberships.some((m) => m.masjid.deletedAt !== null)) {
+    // Say why, instead of signing them in to a session every page then rejects.
+    const value = cookieStore.get(LOCALE_COOKIE)?.value;
+    return { error: translate(isLocale(value) ? value : "hi", "masjidClosedLogin") };
+  }
   const membership =
     activeMemberships.find((m) => m.masjid.status === "ACTIVE") ?? activeMemberships[0] ?? null;
 

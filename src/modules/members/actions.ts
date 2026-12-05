@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireStaff } from "@/lib/auth";
+// Every action here changes data, so a frozen (read-only) masjid is refused.
+import { requireWritableStaff as requireStaff } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions";
 import { memberSchema } from "@/lib/validation";
 import { parseISODate } from "@/lib/dates";
